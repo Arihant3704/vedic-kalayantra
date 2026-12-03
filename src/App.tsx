@@ -15,6 +15,7 @@ import { HeaderControls } from './components/HeaderControls';
 import { PanchangaView } from './components/PanchangaView';
 import { KaladarshanaView } from './components/KaladarshanaView';
 import { HoraMuhurtaView } from './components/HoraMuhurtaView';
+import { AgnikaryaView } from './components/AgnikaryaView';
 import { KundaliView } from './components/KundaliView';
 import { DashaView } from './components/DashaView';
 import { GocharaView } from './components/GocharaView';
@@ -267,6 +268,14 @@ export default function App() {
 
         {activeTab === 'festivals' && (
           <FestivalDirectoryView 
+            currentDate={currentDate}
+            city={selectedCity}
+            ayanamsha={ayanamsha}
+          />
+        )}
+
+        {activeTab === 'agnikarya' && (
+          <AgnikaryaView
             currentDate={currentDate}
             city={selectedCity}
             ayanamsha={ayanamsha}

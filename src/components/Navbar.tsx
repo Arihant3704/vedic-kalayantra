@@ -24,6 +24,7 @@ export type AppTab =
   | 'panchanga' 
   | 'kaladarshana' 
   | 'muhurta' 
+  | 'agnikarya'
   | 'kundali' 
   | 'dasha' 
   | 'gochara' 
@@ -66,6 +67,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'panchanga', label: 'Panchanga', icon: <Sun className="w-4 h-4" /> },
     { id: 'kaladarshana', label: 'Kaladarshana', icon: <Calendar className="w-4 h-4" />, badge: 'Calendar' },
     { id: 'muhurta', label: 'Hora & Muhūrta', icon: <Clock className="w-4 h-4" /> },
+    { id: 'agnikarya', label: 'Agnikārya / Homa', icon: <Flame className="w-4 h-4 text-orange-400" />, badge: 'Tārābala' },
     { id: 'kundali', label: 'Kundalī & Vargas', icon: <Compass className="w-4 h-4" /> },
     { id: 'dasha', label: 'Vimshottari Daśā', icon: <Radio className="w-4 h-4" /> },
     { id: 'gochara', label: 'Gocara (Transits)', icon: <Share2 className="w-4 h-4" /> },
