@@ -105,14 +105,76 @@ export function getTropicalLongitude(body: Astronomy.Body, time: Astronomy.Astro
   return { lon: normalize360(ecl.elon), speed };
 }
 
+const FULL_MONTH_NAMES = [
+  'January', 'February', 'March', 'April', 'May', 'June',
+  'July', 'August', 'September', 'October', 'November', 'December',
+];
+
+const SHORT_MONTH_NAMES = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
+
 /**
- * Format a Date object in DD-MM-YYYY format
+ * Format a Date object in full readable format, e.g. "4 December 2026"
+ */
+export function formatDateFull(d: Date): string {
+  return `${d.getDate()} ${FULL_MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/**
+ * Format a Date object in short unambiguous format, e.g. "4 Dec"
+ */
+export function formatDateShort(d: Date): string {
+  return `${d.getDate()} ${SHORT_MONTH_NAMES[d.getMonth()]}`;
+}
+
+/**
+ * Format a Date object in DD/MM/YYYY format
  */
 export function formatDateDDMMYYYY(d: Date): string {
   const day = d.getDate().toString().padStart(2, '0');
   const month = (d.getMonth() + 1).toString().padStart(2, '0');
   const year = d.getFullYear();
-  return `${day}-${month}-${year}`;
+  return `${day}/${month}/${year}`;
+}
+
+/**
+ * Fast Sun + Moon sidereal longitudes (avoids computing all 9 planets & speeds
+ * during bisection searches for Tithi, Nakshatra, Yoga, Karana, and Amavasya).
+ */
+export function getSunMoonSidereal(
+  date: Date,
+  ayanamshaMode: AyanamshaMode = 'lahiri'
+): { ayanamsha: number; sunLon: number; moonLon: number } {
+  const time = Astronomy.MakeTime(date);
+  const ayanamsha = getAyanamsha(time.ut, ayanamshaMode);
+  const sunEcl = Astronomy.SunPosition(time);
+  const moonEcl = Astronomy.EclipticGeoMoon(time);
+  return {
+    ayanamsha,
+    sunLon: normalize360(sunEcl.elon - ayanamsha),
+    moonLon: normalize360(moonEcl.lon - ayanamsha),
+  };
+}
+
+/**
+ * Find the exact timestamp of the preceding New Moon (Amavasya) using Astronomy.SearchMoonPhase.
+ */
+export function findPreviousAmavasya(date: Date): Date {
+  // SearchMoonPhase(0, start, -35) searches backward up to 35 days for Moon-Sun elongation = 0
+  const start = new Date(date.getTime() - 32 * 86400000);
+  let res = Astronomy.SearchMoonPhase(0, start, 35);
+  if (res && res.date.getTime() <= date.getTime() + 60000) {
+    // Check if there is an even closer Amavasya before date
+    const next = Astronomy.SearchMoonPhase(0, new Date(res.date.getTime() + 2 * 86400000), 32);
+    if (next && next.date.getTime() <= date.getTime() + 60000) {
+      return next.date;
+    }
+    return res.date;
+  }
+  const earlier = Astronomy.SearchMoonPhase(0, new Date(date.getTime() - 62 * 86400000), 35);
+  return earlier ? earlier.date : start;
 }
 
 /**
@@ -306,6 +368,9 @@ export function calculateGrahaSiderealPositions(
   const jupiterData = getTropicalLongitude(Astronomy.Body.Jupiter, time);
   const venusData = getTropicalLongitude(Astronomy.Body.Venus, time);
   const saturnData = getTropicalLongitude(Astronomy.Body.Saturn, time);
+  const uranusData = getTropicalLongitude(Astronomy.Body.Uranus, time);
+  const neptuneData = getTropicalLongitude(Astronomy.Body.Neptune, time);
+  const plutoData = getTropicalLongitude(Astronomy.Body.Pluto, time);
   const rahuData = getMeanRahuLongitude(time);
 
   const siderealSun = normalize360(sunData.lon - ayanamsha);
@@ -315,8 +380,18 @@ export function calculateGrahaSiderealPositions(
   const siderealJupiter = normalize360(jupiterData.lon - ayanamsha);
   const siderealVenus = normalize360(venusData.lon - ayanamsha);
   const siderealSaturn = normalize360(saturnData.lon - ayanamsha);
+  const siderealUranus = normalize360(uranusData.lon - ayanamsha);
+  const siderealNeptune = normalize360(neptuneData.lon - ayanamsha);
+  const siderealPluto = normalize360(plutoData.lon - ayanamsha);
   const siderealRahu = normalize360(rahuData.lon - ayanamsha);
   const siderealKetu = normalize360(siderealRahu + 180.0);
+
+  // Five Aprakasha / Chaya Upagrahas (BPHS Ch. 3) derived from sidereal Sun longitude
+  const dhumaLon = normalize360(siderealSun + 133 + 20 / 60);
+  const vyatipataLon = normalize360(360 - dhumaLon);
+  const pariveshaLon = normalize360(vyatipataLon + 180);
+  const indrachapaLon = normalize360(360 - pariveshaLon);
+  const upaketuLon = normalize360(indrachapaLon + 16 + 40 / 60);
 
   // Maandi / Gulika calculation: calculated from Saturn's portion of day or night
   const timing = calculateSunMoonTiming(date, city);
@@ -343,6 +418,18 @@ export function calculateGrahaSiderealPositions(
       8: { lon: siderealKetu, speed: rahuData.speed, isRetrograde: true },
       12: { lon: maandiLagna.lon, speed: 0, isRetrograde: false },
     },
+    outerPlanets: {
+      uranus: { lon: siderealUranus, speed: uranusData.speed, isRetrograde: uranusData.speed < 0 },
+      neptune: { lon: siderealNeptune, speed: neptuneData.speed, isRetrograde: neptuneData.speed < 0 },
+      pluto: { lon: siderealPluto, speed: plutoData.speed, isRetrograde: plutoData.speed < 0 },
+    },
+    upagrahas: {
+      dhuma: dhumaLon,
+      vyatipata: vyatipataLon,
+      parivesha: pariveshaLon,
+      indrachapa: indrachapaLon,
+      upaketu: upaketuLon,
+    },
   };
 }
 
@@ -353,32 +440,39 @@ export function calculateGrahaSiderealPositions(
 export function findElementTransition(
   startDate: Date,
   evalFn: (d: Date) => number,
-  maxHoursAhead: number = 30
-): { endTime: Date; percentElapsed: number } {
+  maxHoursAhead: number = 40
+): { startTime: Date; endTime: Date; percentElapsed: number } {
   const currentVal = evalFn(startDate);
   let low = startDate.getTime();
   let high = startDate.getTime() + maxHoursAhead * 3600000;
 
-  // Verify transition occurs within maxHoursAhead
+  // Verify transition occurs within maxHoursAhead; expand once if needed
   if (evalFn(new Date(high)) === currentVal) {
-    // If element doesn't end within window, estimate progress linearly
-    return { endTime: new Date(high), percentElapsed: 50 };
+    high = startDate.getTime() + 72 * 3600000;
   }
 
-  // Bisection search within 1 minute precision (60,000 ms)
-  while (high - low > 60000) {
-    const mid = Math.floor((low + high) / 2);
-    if (evalFn(new Date(mid)) === currentVal) {
-      low = mid;
-    } else {
-      high = mid;
+  let endTime: Date;
+  if (evalFn(new Date(high)) === currentVal) {
+    endTime = new Date(high);
+  } else {
+    // Bisection search within 1 minute precision (60,000 ms)
+    while (high - low > 60000) {
+      const mid = Math.floor((low + high) / 2);
+      if (evalFn(new Date(mid)) === currentVal) {
+        low = mid;
+      } else {
+        high = mid;
+      }
     }
+    endTime = new Date(high);
   }
 
-  const endTime = new Date(high);
-  // Estimate start time by searching backwards up to 30 hours
-  let backLow = startDate.getTime() - 30 * 3600000;
+  // Search backwards up to 40 hours (expand to 72h if needed) for exact element start
+  let backLow = startDate.getTime() - maxHoursAhead * 3600000;
   let backHigh = startDate.getTime();
+  if (evalFn(new Date(backLow)) === currentVal) {
+    backLow = startDate.getTime() - 72 * 3600000;
+  }
   if (evalFn(new Date(backLow)) !== currentVal) {
     while (backHigh - backLow > 60000) {
       const mid = Math.floor((backLow + backHigh) / 2);
@@ -394,5 +488,5 @@ export function findElementTransition(
   const elapsed = Math.max(0, Math.min(totalDuration, startDate.getTime() - startTime.getTime()));
   const percentElapsed = Math.min(100, Math.max(0, Math.round((elapsed / totalDuration) * 100)));
 
-  return { endTime, percentElapsed };
+  return { startTime, endTime, percentElapsed };
 }

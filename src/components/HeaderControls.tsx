@@ -20,7 +20,9 @@ import {
   CalendarSystem
 } from '../types/kalayantra';
 import { BUILTIN_CITIES } from '../engine/kosha';
-import { formatDateDDMMYYYY } from '../engine/astronomy';
+import { formatDateFull } from '../engine/astronomy';
+import { DatePickerField } from './DatePickerField';
+import { getUiStrings } from '../engine/i18n';
 
 interface HeaderControlsProps {
   currentDate: Date;
@@ -55,6 +57,7 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
   language,
   onLanguageChange,
 }) => {
+  const ui = getUiStrings(language);
   const [showCityModal, setShowCityModal] = useState(false);
   const [citySearch, setCitySearch] = useState('');
   const [customLat, setCustomLat] = useState(selectedCity.lat.toString());
@@ -152,24 +155,17 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
             <ChevronLeft className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2 px-2">
-            <Calendar className="w-4 h-4 text-amber-400" />
-            <input
-              type="date"
-              value={dateInputVal}
-              onChange={(e) => {
-                if (e.target.value) {
-                  const [y, m, d] = e.target.value.split('-').map(Number);
-                  const newD = new Date(currentDate);
-                  newD.setFullYear(y, m - 1, d);
-                  onDateChange(newD);
-                }
+          <div className="px-2 py-0.5">
+            <DatePickerField
+              date={currentDate}
+              onChange={(val) => {
+                const [y, m, d] = val.split('-').map(Number);
+                const newD = new Date(currentDate);
+                newD.setFullYear(y, m - 1, d);
+                onDateChange(newD);
               }}
-              className="bg-transparent text-slate-100 font-medium text-xs focus:outline-none cursor-pointer"
+              title="Select Date"
             />
-            <span className="text-[11px] text-amber-300 font-mono font-bold hidden sm:inline">
-              ({formatDateDDMMYYYY(currentDate)})
-            </span>
           </div>
 
           <button
@@ -233,31 +229,39 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
             </select>
           </div>
 
-          {/* Month Reckoning System: Amavasyanta vs Purnimanta */}
-          <div className="flex items-center gap-1 bg-slate-800/80 border border-slate-700 rounded-lg px-2 py-1" title="Lunar Month Reckoning: Amāvāsyānta (South/West) vs Pūrṇimānta (North)">
-            <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">Māsa:</span>
+          {/* Month Reckoning System: Amavasyanta vs Purnimanta (disabled for Saura Solar Calendar) */}
+          <div
+            className={`flex items-center gap-1 bg-slate-800/80 border border-slate-700 rounded-lg px-2 py-1 ${
+              calendarSystem === 'saura' ? 'opacity-40 cursor-not-allowed' : ''
+            }`}
+            title={calendarSystem === 'saura' ? 'Not applicable for Saura (Solar) calendar' : 'Lunar Month Reckoning'}
+          >
+            <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">{ui.controls.masa}</span>
             <select
               value={monthSystem}
+              disabled={calendarSystem === 'saura'}
               onChange={(e) => onMonthSystemChange(e.target.value as MonthSystem)}
-              className="bg-transparent text-slate-200 focus:outline-none cursor-pointer text-xs"
+              className={`bg-transparent text-slate-200 focus:outline-none text-xs ${
+                calendarSystem === 'saura' ? 'cursor-not-allowed' : 'cursor-pointer'
+              }`}
             >
-              <option value="amavasyanta" className="bg-slate-900 text-slate-100">Amāvāsyānta (अमावास्यान्त)</option>
-              <option value="purnimanta" className="bg-slate-900 text-slate-100">Pūrṇimānta (पूर्णिमान्त)</option>
+              <option value="amavasyanta" className="bg-slate-900 text-slate-100">{ui.controls.amavasyanta}</option>
+              <option value="purnimanta" className="bg-slate-900 text-slate-100">{ui.controls.purnimanta}</option>
             </select>
           </div>
 
           {/* Four Calendrical Systems */}
-          <div className="flex items-center gap-1 bg-slate-800/80 border border-slate-700 rounded-lg px-2 py-1" title="Calendrical Era System: Vikram Samvat, Vikram Kartak, Shalivahana Shaka, Saura">
-            <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">Era:</span>
+          <div className="flex items-center gap-1 bg-slate-800/80 border border-slate-700 rounded-lg px-2 py-1" title="Calendrical Era System">
+            <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">{ui.controls.era}</span>
             <select
               value={calendarSystem}
               onChange={(e) => onCalendarSystemChange(e.target.value as CalendarSystem)}
               className="bg-transparent text-slate-200 focus:outline-none cursor-pointer text-xs"
             >
-              <option value="vikram_samvat" className="bg-slate-900 text-slate-100">Vikram Samvat (Chaitradi)</option>
-              <option value="vikram_kartak" className="bg-slate-900 text-slate-100">Vikram Kartak (Kartikadi)</option>
-              <option value="shaka_samvat" className="bg-slate-900 text-slate-100">Shalivahana Shaka</option>
-              <option value="saura" className="bg-slate-900 text-slate-100">Saura (Solar / सौर)</option>
+              <option value="vikram_samvat" className="bg-slate-900 text-slate-100">{ui.controls.vikramSamvat}</option>
+              <option value="vikram_kartak" className="bg-slate-900 text-slate-100">{ui.controls.vikramKartak}</option>
+              <option value="shaka_samvat" className="bg-slate-900 text-slate-100">{ui.controls.shakaSamvat}</option>
+              <option value="saura" className="bg-slate-900 text-slate-100">{ui.controls.saura}</option>
             </select>
           </div>
 
@@ -266,11 +270,11 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
             <select
               value={language}
               onChange={(e) => onLanguageChange(e.target.value as Language)}
-              className="bg-transparent text-slate-200 focus:outline-none cursor-pointer"
+              className="bg-transparent text-slate-200 focus:outline-none cursor-pointer text-xs"
             >
               <option value="en" className="bg-slate-900 text-slate-100">English</option>
-              <option value="iast" className="bg-slate-900 text-slate-100">IAST</option>
-              <option value="devanagari" className="bg-slate-900 text-slate-100">संस्कृत (देवनागरी)</option>
+              <option value="iast" className="bg-slate-900 text-slate-100">English (IAST)</option>
+              <option value="devanagari" className="bg-slate-900 text-slate-100">Sanskrit (देवनागरी)</option>
             </select>
           </div>
         </div>

@@ -17,10 +17,12 @@ import {
   Calendar
 } from 'lucide-react';
 import { CityInfo, AyanamshaMode, KundaliChartData } from '../types/kalayantra';
-import { calculateGochara } from '../engine/gochara';
+import { calculateGochara, calculateSadeSatiTimeline } from '../engine/gochara';
+import { calculateTarabala, calculateChandrabala } from '../engine/agnikarya';
 import { calculateKundali } from '../engine/kundali';
-import { RASHIS } from '../engine/kosha';
-import { formatDateDDMMYYYY } from '../engine/astronomy';
+import { NAKSHATRAS, RASHIS } from '../engine/kosha';
+import { formatDateFull } from '../engine/astronomy';
+import { DatePickerField } from './DatePickerField';
 import { 
   isTransitBookmarked, 
   toggleTransitBookmark, 
@@ -33,7 +35,14 @@ interface GocharaViewProps {
   ayanamsha: AyanamshaMode;
   natalMoonRashi?: number;
   natalLagnaRashi?: number;
+  natalMoonNakshatra?: number;
 }
+
+const RASHI_NAKSHATRAS: number[][] = [
+  [0, 1, 2], [2, 3, 4], [4, 5, 6], [6, 7, 8],
+  [9, 10, 11], [11, 12, 13], [13, 14, 15], [15, 16, 17],
+  [18, 19, 20], [20, 21, 22], [22, 23, 24], [24, 25, 26],
+];
 
 export const GocharaView: React.FC<GocharaViewProps> = ({
   currentDate,
@@ -41,6 +50,7 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
   ayanamsha,
   natalMoonRashi: propMoonRashi,
   natalLagnaRashi: propLagnaRashi,
+  natalMoonNakshatra: propMoonNakshatra,
 }) => {
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [bookmarkUpdateTick, setBookmarkUpdateTick] = useState(0);
@@ -49,6 +59,9 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
   const [observationDateTime, setObservationDateTime] = useState<Date>(currentDate);
   const [selectedMoonRashi, setSelectedMoonRashi] = useState<number>(propMoonRashi ?? 0);
   const [selectedLagnaRashi, setSelectedLagnaRashi] = useState<number>(propLagnaRashi ?? 0);
+  const [selectedMoonNakshatra, setSelectedMoonNakshatra] = useState<number>(
+    propMoonNakshatra ?? (RASHI_NAKSHATRAS[propMoonRashi ?? 0]?.[0] ?? 0)
+  );
 
   // Sync when prop date changes
   useEffect(() => {
@@ -60,8 +73,20 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
   }, [propMoonRashi]);
 
   useEffect(() => {
+    if (propMoonNakshatra !== undefined) setSelectedMoonNakshatra(propMoonNakshatra);
+  }, [propMoonNakshatra]);
+
+  useEffect(() => {
     if (propLagnaRashi !== undefined) setSelectedLagnaRashi(propLagnaRashi);
   }, [propLagnaRashi]);
+
+  const handleMoonRashiChange = (r: number) => {
+    setSelectedMoonRashi(r);
+    const allowed = RASHI_NAKSHATRAS[r] || [0, 1, 2];
+    if (!allowed.includes(selectedMoonNakshatra)) {
+      setSelectedMoonNakshatra(allowed[0]);
+    }
+  };
 
   const transitChart: KundaliChartData = useMemo(() => {
     return calculateKundali(observationDateTime, selectedCity, 'D1', ayanamsha);
@@ -74,10 +99,26 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
     return calculateGochara(moonRashi, lagnaRashi, transitChart.grahas);
   }, [moonRashi, lagnaRashi, transitChart]);
 
+  const sadeSatiTimeline = useMemo(() => {
+    return calculateSadeSatiTimeline(observationDateTime, moonRashi, ayanamsha);
+  }, [observationDateTime, moonRashi, ayanamsha]);
+
+  const transitMoon = transitChart.grahas.find((g) => g.id === 1);
+  const transitMoonRashi = transitMoon ? transitMoon.rashiIdx : 0;
+  const transitMoonNakIdx = transitMoon ? transitMoon.nakshatraIdx : 0;
+  const todayTarabala = useMemo(
+    () => calculateTarabala(selectedMoonNakshatra, transitMoonNakIdx),
+    [selectedMoonNakshatra, transitMoonNakIdx]
+  );
+  const todayChandrabala = useMemo(
+    () => calculateChandrabala(moonRashi, transitMoonRashi),
+    [moonRashi, transitMoonRashi]
+  );
+
   const { sadeSati, ashtamaShani, kantakaShani, guruBenefic, grahas } = gocharaResult;
 
   const dateISO = observationDateTime.toISOString().split('T')[0];
-  const displayDate = formatDateDDMMYYYY(observationDateTime);
+  const displayDate = formatDateFull(observationDateTime);
 
   // Time component helpers
   const hours = observationDateTime.getHours();
@@ -208,23 +249,18 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
           </div>
 
           {/* Date Input */}
-          <div className="flex items-center gap-1.5 bg-slate-950/80 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
-            <Calendar className="w-3.5 h-3.5 text-amber-400" />
-            <input
-              type="date"
-              value={observationDateTime.toISOString().split('T')[0]}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                const [y, m, d] = e.target.value.split('-').map(Number);
+          <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+            <DatePickerField
+              date={observationDateTime}
+              onChange={(val) => {
+                const [y, m, d] = val.split('-').map(Number);
                 const next = new Date(observationDateTime);
                 next.setFullYear(y, m - 1, d);
                 setObservationDateTime(next);
               }}
-              className="bg-transparent text-slate-200 focus:outline-none font-mono cursor-pointer"
+              title="Select Transit Date"
+              iconClassName="w-3.5 h-3.5 text-amber-400"
             />
-            <span className="text-[11px] text-amber-300 font-mono font-medium ml-1">
-              ({formatDateDDMMYYYY(observationDateTime)})
-            </span>
           </div>
 
           {/* Time Input (HH:MM:SS) */}
@@ -315,18 +351,33 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
           </div>
         </div>
 
-        {/* Right: Natal Reference Signs (Moon & Lagna) */}
-        <div className="flex items-center gap-3 text-xs">
+        {/* Right: Natal Reference Signs (Moon, Nakshatra & Lagna) */}
+        <div className="flex flex-wrap items-center gap-3 text-xs">
           <div className="flex items-center gap-1.5">
-            <span className="text-slate-400 font-semibold">Janma Moon:</span>
+            <span className="text-slate-400 font-semibold">Janma Rashi:</span>
             <select
               value={selectedMoonRashi}
-              onChange={(e) => setSelectedMoonRashi(Number(e.target.value))}
+              onChange={(e) => handleMoonRashiChange(Number(e.target.value))}
               className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-amber-300 font-semibold focus:outline-none"
             >
               {RASHIS.map((r, i) => (
                 <option key={r.idx} value={i} className="bg-slate-900 text-slate-100">
-                  {r.en} ({r.western})
+                  {r.en}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-400 font-semibold">Janma Nakshatra:</span>
+            <select
+              value={selectedMoonNakshatra}
+              onChange={(e) => setSelectedMoonNakshatra(Number(e.target.value))}
+              className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-blue-300 font-semibold focus:outline-none"
+            >
+              {(RASHI_NAKSHATRAS[selectedMoonRashi] || [0, 1, 2]).map((nIdx) => (
+                <option key={nIdx} value={nIdx} className="bg-slate-900 text-slate-100">
+                  {NAKSHATRAS[nIdx].en}
                 </option>
               ))}
             </select>
@@ -345,6 +396,107 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
                 </option>
               ))}
             </select>
+          </div>
+        </div>
+      </div>
+
+      {/* 0. Today's Tarabala, Chandrabala & Sade Sati Periods */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Today's Tarabala */}
+        <div className={`rounded-2xl p-4 border shadow-md ${
+          todayTarabala.auspicious
+            ? 'bg-emerald-950/20 border-emerald-500/40'
+            : 'bg-rose-950/20 border-rose-500/40'
+        }`}>
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              Tarabala ({displayDate})
+            </span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+              todayTarabala.auspicious
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'bg-rose-500/20 text-rose-300'
+            }`}>
+              {todayTarabala.auspicious ? 'Auspicious' : 'Avoid / Caution'}
+            </span>
+          </div>
+          <div className="font-heading text-lg font-bold text-slate-100">
+            {todayTarabala.taraName} <span className="text-xs font-normal text-slate-400">(Tara {todayTarabala.taraNum}/9 • Paryaya {todayTarabala.paryaya})</span>
+          </div>
+          <div className="text-xs text-slate-300 mt-1">
+            Transit Moon: <strong className="text-blue-300">{NAKSHATRAS[transitMoonNakIdx].en}</strong> (from Janma {NAKSHATRAS[selectedMoonNakshatra].en})
+          </div>
+        </div>
+
+        {/* Today's Chandrabala */}
+        <div className={`rounded-2xl p-4 border shadow-md ${
+          todayChandrabala.status === 'auspicious'
+            ? 'bg-emerald-950/20 border-emerald-500/40'
+            : todayChandrabala.status === 'neutral'
+            ? 'bg-amber-950/20 border-amber-500/40'
+            : 'bg-rose-950/20 border-rose-500/40'
+        }`}>
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              Chandrabala ({displayDate})
+            </span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold capitalize ${
+              todayChandrabala.status === 'auspicious'
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : todayChandrabala.status === 'neutral'
+                ? 'bg-amber-500/20 text-amber-300'
+                : 'bg-rose-500/20 text-rose-300'
+            }`}>
+              {todayChandrabala.house === 8 ? 'Chandrashtama (8th)' : todayChandrabala.status}
+            </span>
+          </div>
+          <div className="font-heading text-lg font-bold text-slate-100">
+            House {todayChandrabala.house} from Janma Rashi
+          </div>
+          <div className="text-xs text-slate-300 mt-1">
+            Transit Moon in <strong className="text-amber-200">{RASHIS[transitMoonRashi].en}</strong> (from {RASHIS[moonRashi].en})
+          </div>
+        </div>
+
+        {/* Sade Sati Period Timeline */}
+        <div className="rounded-2xl p-4 border bg-slate-900/90 border-amber-500/30 shadow-md">
+          <div className="flex items-center justify-between mb-1.5">
+            <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+              Sade Sati Periods ({RASHIS[moonRashi].en})
+            </span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+              sadeSatiTimeline.isActiveNow
+                ? 'bg-rose-500/20 text-rose-300'
+                : 'bg-slate-800 text-slate-300'
+            }`}>
+              {sadeSatiTimeline.isActiveNow ? sadeSatiTimeline.activePhase : 'Next Cycle'}
+            </span>
+          </div>
+          <div className="space-y-1 text-[11px] text-slate-300 mt-1">
+            <div className="flex justify-between">
+              <span className="text-slate-400">1. Rising ({sadeSatiTimeline.risingRashi}):</span>
+              <span className="font-mono text-slate-100">
+                {sadeSatiTimeline.risingStart ? formatDateFull(sadeSatiTimeline.risingStart) : '—'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">2. Peak ({sadeSatiTimeline.peakRashi}):</span>
+              <span className="font-mono text-amber-200">
+                {sadeSatiTimeline.peakStart ? formatDateFull(sadeSatiTimeline.peakStart) : '—'}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">3. Setting ({sadeSatiTimeline.settingRashi}):</span>
+              <span className="font-mono text-slate-100">
+                {sadeSatiTimeline.settingStart ? formatDateFull(sadeSatiTimeline.settingStart) : '—'}
+              </span>
+            </div>
+            <div className="flex justify-between pt-1 border-t border-slate-800">
+              <span className="text-slate-400">Ends:</span>
+              <span className="font-mono text-emerald-300 font-semibold">
+                {sadeSatiTimeline.endDate ? formatDateFull(sadeSatiTimeline.endDate) : '—'}
+              </span>
+            </div>
           </div>
         </div>
       </div>

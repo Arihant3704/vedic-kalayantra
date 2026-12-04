@@ -1,0 +1,50 @@
+name: Build Web & Android (.apk / .aab)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    name: Android (.apk & Google Play .aab)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_DIR" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> $GITHUB_ENV
+          SDKMANAGER=$(find "$SDK_DIR/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+      - name: Build Web UI & Capacitor Android project
+        run: |
+          npm install --legacy-peer-deps
+          npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
+          npm run build
+          npx cap add android
+          npx cap sync android
+      - name: Build APK & Play Store AAB
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease bundleRelease
+          mkdir -p ../dist-packages
+          cp app/build/outputs/apk/debug/*.apk ../dist-packages/VedicKalayantra-Android-installable.apk
+          cp app/build/outputs/apk/release/*.apk ../dist-packages/VedicKalayantra-Android-release-unsigned.apk
+          cp app/build/outputs/bundle/release/*.aab ../dist-packages/VedicKalayantra-PlayStore.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vedic-kalayantra-android
+          path: dist-packages/*

@@ -14,6 +14,7 @@ import {
 import { CityInfo, AyanamshaMode, KundaliChartData } from '../types/kalayantra';
 import { calculateKundali } from '../engine/kundali';
 import { analyzeChart, answerQuestion, analyzeBirthTimeSensitivity } from '../engine/bodha';
+import { calculateShadbala, calculateCharaKarakas, calculateGrahaYuddha } from '../engine/shadbala';
 
 interface KalaBodhaViewProps {
   currentDate: Date;
@@ -40,6 +41,10 @@ export const KalaBodhaView: React.FC<KalaBodhaViewProps> = ({
   const sensitivity = useMemo(() => {
     return analyzeBirthTimeSensitivity(currentDate, selectedCity, 'D1');
   }, [currentDate, selectedCity]);
+
+  const shadbala = useMemo(() => calculateShadbala(chartData), [chartData]);
+  const charaKarakas = useMemo(() => calculateCharaKarakas(chartData, 'seven'), [chartData]);
+  const grahaYuddhas = useMemo(() => calculateGrahaYuddha(chartData), [chartData]);
 
   const handleAsk = (queryText?: string) => {
     const q = queryText || questionInput;
@@ -303,6 +308,90 @@ export const KalaBodhaView: React.FC<KalaBodhaViewProps> = ({
               })}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* 6. Shadbala (6-Fold Strength), Chara Karakas & Graha Yuddha (from Kalayantra) */}
+      <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-2 text-xs">
+          <div className="font-heading font-semibold text-sm text-slate-100 flex items-center gap-2">
+            <Award className="w-4 h-4 text-amber-400" />
+            <span>Ṣaḍbala (Six-Fold Planetary Strength)</span>
+          </div>
+          <span className="text-slate-400 font-mono">Virūpas &amp; Rūpas</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-800 text-amber-300/80 uppercase text-[10px]">
+                <th className="py-2 pr-3">Graha</th>
+                <th className="py-2 px-2">Sthāna</th>
+                <th className="py-2 px-2">Dig</th>
+                <th className="py-2 px-2">Kāla</th>
+                <th className="py-2 px-2">Ceṣṭā</th>
+                <th className="py-2 px-2">Naisargika</th>
+                <th className="py-2 px-2">Dṛk</th>
+                <th className="py-2 px-2">Rūpas (Req)</th>
+                <th className="py-2 pl-2">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shadbala.map((s) => (
+                <tr key={s.grahaId} className="border-b border-slate-800/60">
+                  <td className="py-2 pr-3 font-semibold text-slate-100">{s.name}</td>
+                  <td className="py-2 px-2 text-slate-300 font-mono">{s.sthana}</td>
+                  <td className="py-2 px-2 text-slate-300 font-mono">{s.dig}</td>
+                  <td className="py-2 px-2 text-slate-300 font-mono">{s.kala}</td>
+                  <td className="py-2 px-2 text-slate-300 font-mono">{s.cheshta}</td>
+                  <td className="py-2 px-2 text-slate-300 font-mono">{s.naisargika}</td>
+                  <td className="py-2 px-2 text-slate-300 font-mono">{s.drik}</td>
+                  <td className="py-2 px-2 font-mono text-amber-300">{s.rupas} ({s.requiredRupas})</td>
+                  <td className="py-2 pl-2">
+                    <span className={s.isStrong ? 'text-emerald-400 font-semibold' : 'text-amber-400'}>
+                      {s.isStrong ? 'Strong' : 'Below Req'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+          <div className="font-heading font-semibold text-sm text-slate-100 flex items-center gap-2 border-b border-slate-800 pb-2">
+            <TrendingUp className="w-4 h-4 text-amber-400" />
+            <span>Jaimini Chara Kārakas (7-Karaka Scheme)</span>
+          </div>
+          <div className="space-y-1.5 text-xs">
+            {charaKarakas.map((ck) => (
+              <div key={ck.rank} className="flex items-center justify-between py-1 border-b border-slate-800/50">
+                <span className="text-slate-200 font-medium">{ck.karaka} <span className="text-amber-400/80">({ck.sanskrit})</span></span>
+                <span className="text-slate-300 font-mono">{ck.grahaName} · {ck.rashiName} ({ck.degreeInRashi}°)</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+          <div className="font-heading font-semibold text-sm text-slate-100 flex items-center gap-2 border-b border-slate-800 pb-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400" />
+            <span>Graha Yuddha (Planetary War · 1° Orb)</span>
+          </div>
+          {grahaYuddhas.length === 0 ? (
+            <p className="text-xs text-slate-400">No Graha Yuddha (planetary war within 1° orb among Mars–Saturn) detected in this chart.</p>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {grahaYuddhas.map((w, i) => (
+                <div key={i} className="bg-rose-950/20 border border-rose-500/30 rounded-xl p-3">
+                  <div className="font-semibold text-rose-300">{w.grahaA} vs {w.grahaB} in {w.rashiName} ({w.separationDeg}°)</div>
+                  <div className="text-slate-300 mt-1">Winner: <span className="text-emerald-400 font-semibold">{w.winner}</span> · Defeated: {w.loser}</div>
+                  <div className="text-slate-500 mt-1">{w.rule}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </div>

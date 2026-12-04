@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { formatDateFull } from '../engine/astronomy';
 import { 
   Bookmark, 
   Trash2, 
@@ -617,7 +618,7 @@ export const SavedView: React.FC<SavedViewProps> = ({
                 {/* Footer Jump Action Buttons */}
                 <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between gap-2">
                   <span className="text-[10px] text-slate-500">
-                    Saved on {new Date(bm.createdAt).toLocaleDateString()}
+                    Saved on {formatDateFull(new Date(bm.createdAt))}
                   </span>
 
                   <div className="flex items-center gap-2">

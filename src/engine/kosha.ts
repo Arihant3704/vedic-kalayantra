@@ -238,7 +238,7 @@ export const MASAS: {
   { idx: 6, en: 'Ashvina', iast: 'Āśvina', devanagari: 'आश्विन' },
   { idx: 7, en: 'Kartika', iast: 'Kārtika', devanagari: 'कार्तिक' },
   { idx: 8, en: 'Margashirsha', iast: 'Mārgaśīrṣa', devanagari: 'मार्गशीर्ष' },
-  { idx: 9, en: 'Pausha', iast: 'Pauṣa', devanagari: 'पौष' },
+  { idx: 9, en: 'Pushya', iast: 'Puṣya', devanagari: 'पुष्य' },
   { idx: 10, en: 'Magha', iast: 'Māgha', devanagari: 'माघ' },
   { idx: 11, en: 'Phalguna', iast: 'Phālguna', devanagari: 'फाल्गुन' },
 ];

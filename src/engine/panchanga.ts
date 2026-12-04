@@ -16,13 +16,14 @@ import {
   YearDetails,
 } from '../types/kalayantra';
 import { 
-  calculateGrahaSiderealPositions, 
   calculateSunMoonTiming, 
   calculateLagna,
   formatDegree,
   getTraditionalTime, 
   findElementTransition, 
-  normalize360 
+  normalize360,
+  getSunMoonSidereal,
+  findPreviousAmavasya,
 } from './astronomy';
 import { 
   NAKSHATRAS, 
@@ -77,69 +78,27 @@ export function getKaranaIndex(sunLon: number, moonLon: number): { sequenceIdx: 
  * situated at the moment of the PRECEDING New Moon (Amāvāsyā).
  * It remains fixed for that entire synodic month and does NOT change when Sun crosses a Rashi mid-month.
  */
-export function getAmavasyantaMonthIndex(date: Date, city: CityInfo, ayanamshaMode: AyanamshaMode): number {
-  const pos = calculateGrahaSiderealPositions(date, city, ayanamshaMode);
-  const sunLon = pos.grahas[0].lon;
-  const moonLon = pos.grahas[1].lon;
+const _amavasyantaCache = new Map<string, number>();
 
-  // Angular distance of Moon ahead of Sun
-  const diff = normalize360(moonLon - sunLon);
+export function getAmavasyantaMonthIndex(date: Date, _city: CityInfo, ayanamshaMode: AyanamshaMode): number {
+  const dayKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}-${ayanamshaMode}`;
+  const cached = _amavasyantaCache.get(dayKey);
+  if (cached !== undefined) return cached;
 
-  // Synodic month is ~29.530588 days
-  const daysSinceAmavasya = (diff / 360.0) * 29.530588;
-
-  // Center point for backward search
-  const t = date.getTime() - daysSinceAmavasya * 86400000;
-
-  const getElongation = (ms: number) => {
-    const p = calculateGrahaSiderealPositions(new Date(ms), city, ayanamshaMode);
-    return normalize360(p.grahas[1].lon - p.grahas[0].lon);
-  };
-
-  // Coarse scan in 2-hour steps (+/- 36 hours around t)
-  let bestMs = t;
-  let minDiff = 360;
-
-  for (let step = -18; step <= 18; step++) {
-    const testMs = t + step * 7200000;
-    if (testMs <= date.getTime() + 1000) {
-      const e = getElongation(testMs);
-      const distToZero = Math.min(e, 360 - e);
-      if (distToZero < minDiff) {
-        minDiff = distToZero;
-        bestMs = testMs;
-      }
-    }
-  }
-
-  // Refine around bestMs using bisection
-  let bLow = bestMs - 3600000;
-  let bHigh = Math.min(date.getTime(), bestMs + 3600000);
-  while (bHigh - bLow > 60000) { // 1 min resolution
-    const mid1 = bLow + (bHigh - bLow) / 3;
-    const mid2 = bHigh - (bHigh - bLow) / 3;
-    const e1 = getElongation(mid1);
-    const d1 = Math.min(e1, 360 - e1);
-    const e2 = getElongation(mid2);
-    const d2 = Math.min(e2, 360 - e2);
-    if (d1 < d2) {
-      bHigh = mid2;
-    } else {
-      bLow = mid1;
-    }
-  }
-
-  const amavasyaTime = new Date((bLow + bHigh) / 2);
-  const posAtAmavasya = calculateGrahaSiderealPositions(amavasyaTime, city, ayanamshaMode);
-  const sunLonAtAmavasya = posAtAmavasya.grahas[0].lon;
+  const amavasyaTime = findPreviousAmavasya(date);
+  const { sunLon: sunLonAtAmavasya } = getSunMoonSidereal(amavasyaTime, ayanamshaMode);
   const sunRashiAtAmavasya = Math.floor(sunLonAtAmavasya / 30.0);
 
   // Month definition:
   // Sun in Meena (11) at New Moon -> Month is Chaitra (0)
   // Sun in Mesha (0) at New Moon -> Month is Vaishakha (1)
-  // etc.
-  return (sunRashiAtAmavasya + 1) % 12;
+  const idx = (sunRashiAtAmavasya + 1) % 12;
+  if (_amavasyantaCache.size > 4000) _amavasyantaCache.clear();
+  _amavasyantaCache.set(dayKey, idx);
+  return idx;
 }
+
+const _panchangaCache = new Map<string, PanchangaDay>();
 
 export function calculatePanchanga(
   date: Date,
@@ -149,19 +108,24 @@ export function calculatePanchanga(
   monthSystem: MonthSystem = 'amavasyanta',
   calendarSystem: CalendarSystem = 'vikram_samvat'
 ): PanchangaDay {
+  let cacheKey = '';
+  if (mode === 'udaya') {
+    cacheKey = `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}|${city.lat.toFixed(3)},${city.lon.toFixed(3)},${city.tz}|${ayanamshaMode}|${monthSystem}|${calendarSystem}`;
+    const hit = _panchangaCache.get(cacheKey);
+    if (hit) return hit;
+  }
+
   const timing = calculateSunMoonTiming(date, city);
   const calcDate = mode === 'udaya' ? timing.sunrise : date;
 
-  const { ayanamsha, grahas } = calculateGrahaSiderealPositions(calcDate, city, ayanamshaMode);
-  const sunLon = grahas[0].lon;
-  const moonLon = grahas[1].lon;
+  const { ayanamsha, sunLon, moonLon } = getSunMoonSidereal(calcDate, ayanamshaMode);
 
   // 1. Tithi
   const tithiIdx = getTithiIndex(sunLon, moonLon);
   const tithiData = TITHI_NAMES[tithiIdx];
   const tithiTrans = findElementTransition(calcDate, (d) => {
-    const p = calculateGrahaSiderealPositions(d, city, ayanamshaMode);
-    return getTithiIndex(p.grahas[0].lon, p.grahas[1].lon);
+    const p = getSunMoonSidereal(d, ayanamshaMode);
+    return getTithiIndex(p.sunLon, p.moonLon);
   });
 
   // Calculate Kshaya and Vriddhi Tithis:
@@ -169,11 +133,11 @@ export function calculatePanchanga(
   const prevSunrise = new Date(timing.sunrise.getTime() - 86400000);
   const nextSunrise = new Date(timing.sunrise.getTime() + 86400000);
 
-  const prevPos = calculateGrahaSiderealPositions(prevSunrise, city, ayanamshaMode);
-  const nextPos = calculateGrahaSiderealPositions(nextSunrise, city, ayanamshaMode);
+  const prevPos = getSunMoonSidereal(prevSunrise, ayanamshaMode);
+  const nextPos = getSunMoonSidereal(nextSunrise, ayanamshaMode);
 
-  const prevTithiIdx = getTithiIndex(prevPos.grahas[0].lon, prevPos.grahas[1].lon);
-  const nextTithiIdx = getTithiIndex(nextPos.grahas[0].lon, nextPos.grahas[1].lon);
+  const prevTithiIdx = getTithiIndex(prevPos.sunLon, prevPos.moonLon);
+  const nextTithiIdx = getTithiIndex(nextPos.sunLon, nextPos.moonLon);
 
   // Vriddhi occurs if the tithi is present at two consecutive sunrises
   const isVriddhi = (tithiIdx === nextTithiIdx) || (tithiIdx === prevTithiIdx);
@@ -190,9 +154,10 @@ export function calculatePanchanga(
   if (isKshaya) {
     const skippedIdx = (tithiIdx + 1) % 30;
     kshayaTithiName = `${TITHI_NAMES[skippedIdx].paksha} ${TITHI_NAMES[skippedIdx].en}`;
-    const skippedTrans = findElementTransition(timing.sunrise, (d) => {
-      const p = calculateGrahaSiderealPositions(d, city, ayanamshaMode);
-      return getTithiIndex(p.grahas[0].lon, p.grahas[1].lon);
+    const afterFirstTithi = new Date(tithiTrans.endTime.getTime() + 120000);
+    const skippedTrans = findElementTransition(afterFirstTithi, (d) => {
+      const p = getSunMoonSidereal(d, ayanamshaMode);
+      return getTithiIndex(p.sunLon, p.moonLon);
     });
     kshayaEndTime = skippedTrans.endTime;
   }
@@ -204,6 +169,7 @@ export function calculatePanchanga(
     tithiInPaksha: tithiData.tithiNum,
     deity: tithiData.deity,
     nature: tithiData.nature,
+    startTime: tithiTrans.startTime,
     endTime: tithiTrans.endTime,
     percentElapsed: tithiTrans.percentElapsed,
     isKshaya,
@@ -217,13 +183,13 @@ export function calculatePanchanga(
   const nakshatraIdx = getNakshatraIndex(moonLon);
   const nakshatraData = NAKSHATRAS[nakshatraIdx];
   const nakshatraSpan = 360.0 / 27.0; // 13° 20'
-  const degInNakshatra = moonLon % nakshatraSpan;
-  const pada = Math.floor(degInNakshatra / (nakshatraSpan / 4.0)) + 1;
-  const degInPada = degInNakshatra % (nakshatraSpan / 4.0);
+  const degInNakshatra = Math.max(0, moonLon - nakshatraIdx * nakshatraSpan);
+  const pada = Math.min(4, Math.floor(degInNakshatra / (nakshatraSpan / 4.0)) + 1);
+  const degInPada = degInNakshatra - (pada - 1) * (nakshatraSpan / 4.0);
 
   const nakTrans = findElementTransition(calcDate, (d) => {
-    const p = calculateGrahaSiderealPositions(d, city, ayanamshaMode);
-    return getNakshatraIndex(p.grahas[1].lon);
+    const p = getSunMoonSidereal(d, ayanamshaMode);
+    return getNakshatraIndex(p.moonLon);
   });
 
   const nakshatra: NakshatraInfo = {
@@ -237,6 +203,7 @@ export function calculatePanchanga(
     gana: nakshatraData.gana,
     nadi: nakshatraData.nadi,
     yoni: nakshatraData.yoni,
+    startTime: nakTrans.startTime,
     endTime: nakTrans.endTime,
     percentElapsed: nakTrans.percentElapsed,
   };
@@ -245,14 +212,15 @@ export function calculatePanchanga(
   const yogaIdx = getYogaIndex(sunLon, moonLon);
   const yogaData = YOGAS[yogaIdx];
   const yogaTrans = findElementTransition(calcDate, (d) => {
-    const p = calculateGrahaSiderealPositions(d, city, ayanamshaMode);
-    return getYogaIndex(p.grahas[0].lon, p.grahas[1].lon);
+    const p = getSunMoonSidereal(d, ayanamshaMode);
+    return getYogaIndex(p.sunLon, p.moonLon);
   });
 
   const yoga: YogaInfo = {
     idx: yogaIdx,
     name: yogaData.en,
     isAuspicious: yogaData.isAuspicious,
+    startTime: yogaTrans.startTime,
     endTime: yogaTrans.endTime,
     percentElapsed: yogaTrans.percentElapsed,
   };
@@ -261,8 +229,8 @@ export function calculatePanchanga(
   const { sequenceIdx, uniqueIdx } = getKaranaIndex(sunLon, moonLon);
   const karanaData = KARANAS[uniqueIdx];
   const karanaTrans = findElementTransition(calcDate, (d) => {
-    const p = calculateGrahaSiderealPositions(d, city, ayanamshaMode);
-    return getKaranaIndex(p.grahas[0].lon, p.grahas[1].lon).sequenceIdx;
+    const p = getSunMoonSidereal(d, ayanamshaMode);
+    return getKaranaIndex(p.sunLon, p.moonLon).sequenceIdx;
   });
 
   const karana: KaranaInfo = {
@@ -271,6 +239,7 @@ export function calculatePanchanga(
     name: karanaData.en,
     isFixed: karanaData.isFixed,
     isBhadra: karanaData.isBhadra,
+    startTime: karanaTrans.startTime,
     endTime: karanaTrans.endTime,
     percentElapsed: karanaTrans.percentElapsed,
   };
@@ -407,7 +376,7 @@ export function calculatePanchanga(
   const dd = date.getDate().toString().padStart(2, '0');
   const mm = (date.getMonth() + 1).toString().padStart(2, '0');
   const yyyy = date.getFullYear();
-  const dateStr = `${dd}-${mm}-${yyyy}`;
+  const dateStr = `${dd}/${mm}/${yyyy}`;
 
   const festivals = calculateFestivalsForDay({
     date,
@@ -422,7 +391,7 @@ export function calculatePanchanga(
     ayanamshaMode,
   });
 
-  return {
+  const result: PanchangaDay = {
     date,
     dateStr,
     mode,
@@ -448,4 +417,10 @@ export function calculatePanchanga(
     lagna,
     years,
   };
+
+  if (cacheKey) {
+    if (_panchangaCache.size > 2000) _panchangaCache.clear();
+    _panchangaCache.set(cacheKey, result);
+  }
+  return result;
 }
