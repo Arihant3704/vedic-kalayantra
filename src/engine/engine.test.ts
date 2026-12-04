@@ -421,9 +421,9 @@ test('astronomy: Rahu and Ketu sidereal positions in Kumbha and Simha', () => {
 
 test('astronomy: formatDateDDMMYYYY format verification', () => {
   const d1 = new Date(2026, 9, 28);
-  assert.equal(formatDateDDMMYYYY(d1), '28-10-2026');
+  assert.equal(formatDateDDMMYYYY(d1), '28/10/2026');
 
   const d2 = new Date(1947, 7, 15);
-  assert.equal(formatDateDDMMYYYY(d2), '15-08-1947');
+  assert.equal(formatDateDDMMYYYY(d2), '15/08/1947');
 });
 

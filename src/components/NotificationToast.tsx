@@ -5,7 +5,7 @@ import { Bell, Sparkles, AlertTriangle, Compass, X, ArrowRight, Volume2 } from '
 interface NotificationToastContainerProps {
   toasts: ActiveToast[];
   onDismiss: (id: string) => void;
-  onNavigate?: (tab: 'muhurta' | 'gochara' | 'panchanga') => void;
+  onNavigate?: (tab: 'muhurta' | 'gochara' | 'kundali' | 'panchanga') => void;
 }
 
 export const NotificationToastContainer: React.FC<NotificationToastContainerProps> = ({

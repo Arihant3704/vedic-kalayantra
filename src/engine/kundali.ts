@@ -262,7 +262,7 @@ export function calculateKundali(
   chartId: DivisionalChartId = 'D1',
   ayanamshaMode: AyanamshaMode = 'lahiri'
 ): KundaliChartData {
-  const { ayanamsha, grahas: rawGrahasUntyped } = calculateGrahaSiderealPositions(date, city, ayanamshaMode);
+  const { ayanamsha, grahas: rawGrahasUntyped, outerPlanets: rawOuter, upagrahas: rawUpagrahas } = calculateGrahaSiderealPositions(date, city, ayanamshaMode);
   const rawGrahas = rawGrahasUntyped as Record<number, { lon: number; speed: number; isRetrograde: boolean }>;
   const lagnaInfo = calculateLagna(date, city, ayanamsha);
 
@@ -352,6 +352,56 @@ export function calculateKundali(
   const lagnaDegInNak = lagnaInfo.lon % (360.0 / 27.0);
   const lagnaPada = Math.floor(lagnaDegInNak / (360.0 / 108.0)) + 1;
 
+  // Outer Planets: Uranus, Neptune, Pluto
+  const buildPos = (lon: number) => {
+    const rashiIdx = getVargaSign(lon, chartId);
+    const degInRashi = lon % 30.0;
+    const nakIdx = Math.floor(lon / (360.0 / 27.0)) % 27;
+    const pada = Math.floor((lon % (360.0 / 27.0)) / (360.0 / 108.0)) + 1;
+    const bhava = ((rashiIdx - chartLagnaRashi + 12) % 12) + 1;
+    return { rashiIdx, rashiName: RASHIS[rashiIdx].en, degreeFormatted: formatDegree(degInRashi), nakshatraName: NAKSHATRAS[nakIdx].en, pada, bhava };
+  };
+
+  const outerPlanets = [
+    { id: 'uranus' as const, name: 'Uranus', sanskritName: 'Harshala (Aruna)', glyph: '♅', longitude: rawOuter.uranus.lon, isRetrograde: rawOuter.uranus.isRetrograde, ...buildPos(rawOuter.uranus.lon) },
+    { id: 'neptune' as const, name: 'Neptune', sanskritName: 'Varuna', glyph: '♆', longitude: rawOuter.neptune.lon, isRetrograde: rawOuter.neptune.isRetrograde, ...buildPos(rawOuter.neptune.lon) },
+    { id: 'pluto' as const, name: 'Pluto', sanskritName: 'Yama', glyph: '♇', longitude: rawOuter.pluto.lon, isRetrograde: rawOuter.pluto.isRetrograde, ...buildPos(rawOuter.pluto.lon) },
+  ];
+
+  // Five Aprakasha / Chaya Upagrahas (BPHS Ch. 3)
+  const upagrahas = [
+    { id: 'dhuma' as const, name: 'Dhuma', longitude: rawUpagrahas.dhuma, formula: 'Sun + 133° 20\'', ...buildPos(rawUpagrahas.dhuma) },
+    { id: 'vyatipata' as const, name: 'Vyatipata', longitude: rawUpagrahas.vyatipata, formula: '360° − Dhuma', ...buildPos(rawUpagrahas.vyatipata) },
+    { id: 'parivesha' as const, name: 'Parivesha', longitude: rawUpagrahas.parivesha, formula: 'Vyatipata + 180°', ...buildPos(rawUpagrahas.parivesha) },
+    { id: 'indrachapa' as const, name: 'Indrachapa (Chapa)', longitude: rawUpagrahas.indrachapa, formula: '360° − Parivesha', ...buildPos(rawUpagrahas.indrachapa) },
+    { id: 'upaketu' as const, name: 'Upaketu', longitude: rawUpagrahas.upaketu, formula: 'Indrachapa + 16° 40\'', ...buildPos(rawUpagrahas.upaketu) },
+  ];
+
+  // Upapada Lagna (UL / A12) & Upapada Lagna Lord (Jaimini Arudha of 12th house in D1)
+  const RASHI_LORD_ID = [2, 5, 3, 1, 0, 3, 5, 2, 4, 6, 6, 4]; // Mesha=Mars(2)..Meena=Jupiter(4)
+  const d1LagnaRashi = lagnaInfo.rashiIdx;
+  const house12Rashi = (d1LagnaRashi + 11) % 12;
+  const lord12Id = RASHI_LORD_ID[house12Rashi];
+  const lord12Rashi = allGrahaRashis[lord12Id] ?? house12Rashi;
+  const dist12 = (lord12Rashi - house12Rashi + 12) % 12;
+  let ulRashi = (lord12Rashi + dist12) % 12;
+  // Jaimini exception: if Arudha falls in 1st or 7th from the house itself, take 10th from it
+  if (ulRashi === house12Rashi || ulRashi === (house12Rashi + 6) % 12) {
+    ulRashi = (ulRashi + 9) % 12;
+  }
+  const ulBhava = ((ulRashi - d1LagnaRashi + 12) % 12) + 1;
+  const ulLordId = RASHI_LORD_ID[ulRashi];
+  const ulLordRashi = allGrahaRashis[ulLordId] ?? ulRashi;
+  const ulLordBhava = ((ulLordRashi - d1LagnaRashi + 12) % 12) + 1;
+  const upapadaLagna = {
+    rashiIdx: ulRashi,
+    rashiName: RASHIS[ulRashi].en,
+    bhava: ulBhava,
+    lord: RASHIS[ulRashi].lord,
+    lordRashiName: RASHIS[ulLordRashi].en,
+    lordBhava: ulLordBhava,
+  };
+
   return {
     chartId,
     chartTitle,
@@ -362,6 +412,9 @@ export function calculateKundali(
     lagnaPada,
     grahas: processedGrahas,
     bhavas,
+    outerPlanets,
+    upagrahas,
+    upapadaLagna,
   };
 }
 

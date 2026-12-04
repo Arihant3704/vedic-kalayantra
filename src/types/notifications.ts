@@ -58,5 +58,5 @@ export interface ActiveToast {
   type: AlertType;
   timeFormatted: string;
   description: string;
-  actionTab?: 'muhurta' | 'gochara' | 'panchanga';
+  actionTab?: 'muhurta' | 'gochara' | 'kundali' | 'panchanga';
 }

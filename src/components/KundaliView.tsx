@@ -20,8 +20,12 @@ import {
   KundaliChartData 
 } from '../types/kalayantra';
 import { calculateKundali } from '../engine/kundali';
-import { RASHIS, GHATAKA_CHAKRA, GRAHAS, NATURAL_FRIENDS } from '../engine/kosha';
-import { formatDateDDMMYYYY } from '../engine/astronomy';
+import { calculateShadbala, calculateBhavabala } from '../engine/shadbala';
+import { RASHIS, NAKSHATRAS, GHATAKA_CHAKRA, GRAHAS, NATURAL_FRIENDS } from '../engine/kosha';
+import { formatDateFull } from '../engine/astronomy';
+import { DatePickerField } from './DatePickerField';
+import { DashaView } from './DashaView';
+import { GocharaView } from './GocharaView';
 
 interface KundaliViewProps {
   currentDate: Date;
@@ -47,6 +51,8 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
 }) => {
   const [chartStyle, setChartStyle] = useState<ChartStyle>('north');
   const [selectedVarga, setSelectedVarga] = useState<DivisionalChartId>('D1');
+  const [d1LagnaMode, setD1LagnaMode] = useState<'lagna' | 'chandra' | 'shukra' | 'surya'>('lagna');
+  const [subSection, setSubSection] = useState<'charts' | 'shadbala' | 'dasha' | 'gochara'>('charts');
   const [birthDateTime, setBirthDateTime] = useState<Date>(currentDate);
   const [savedProfiles, setSavedProfiles] = useState<SavedProfile[]>([]);
   const [profileNameInput, setProfileNameInput] = useState('');
@@ -107,10 +113,69 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
     return calculateKundali(birthDateTime, selectedCity, selectedVarga, ayanamsha);
   }, [birthDateTime, selectedCity, selectedVarga, ayanamsha]);
 
-  // Get Moon Rashi for Ghataka Chakra
-  const moonGraha = chartData.grahas.find(g => g.id === 1);
-  const moonRashi = moonGraha ? moonGraha.rashiIdx : 0;
+  // Get D1 Moon Rashi for Ghataka Chakra (always natal D1, never changes with divisional charts)
+  const d1ChartData: KundaliChartData = useMemo(() => {
+    return selectedVarga === 'D1' ? chartData : calculateKundali(birthDateTime, selectedCity, 'D1', ayanamsha);
+  }, [selectedVarga, chartData, birthDateTime, selectedCity, ayanamsha]);
+
+  const shadbalaList = useMemo(
+    () => calculateShadbala(d1ChartData, birthDateTime, selectedCity, ayanamsha),
+    [d1ChartData, birthDateTime, selectedCity, ayanamsha]
+  );
+  const bhavabalaList = useMemo(() => calculateBhavabala(d1ChartData, shadbalaList), [d1ChartData, shadbalaList]);
+
+  const moonGraha = d1ChartData.grahas.find(g => g.id === 1);
+  const sunGraha = d1ChartData.grahas.find(g => g.id === 0);
+  const venusGraha = d1ChartData.grahas.find(g => g.id === 5);
+  const moonRashi = moonGraha ? Math.floor(moonGraha.longitude / 30) : 0;
+  const moonNakshatraIdx = moonGraha ? moonGraha.nakshatraIdx : 0;
+  const d1LagnaRashi = Math.floor(d1ChartData.lagnaLongitude / 30);
   const ghataka = GHATAKA_CHAKRA[moonRashi] || GHATAKA_CHAKRA[0];
+
+  // Effective Lagna for D1 Reference Mode (Lagna / Chandra / Shukra / Surya)
+  const effectiveLagnaRashi = useMemo(() => {
+    if (selectedVarga !== 'D1' || d1LagnaMode === 'lagna') return chartData.lagnaRashiIdx;
+    if (d1LagnaMode === 'chandra' && moonGraha) return moonGraha.rashiIdx;
+    if (d1LagnaMode === 'shukra' && venusGraha) return venusGraha.rashiIdx;
+    if (d1LagnaMode === 'surya' && sunGraha) return sunGraha.rashiIdx;
+    return chartData.lagnaRashiIdx;
+  }, [selectedVarga, d1LagnaMode, chartData, moonGraha, venusGraha, sunGraha]);
+
+  const effectiveLagnaLon = useMemo(() => {
+    if (selectedVarga !== 'D1' || d1LagnaMode === 'lagna') return chartData.lagnaLongitude;
+    if (d1LagnaMode === 'chandra' && moonGraha) return moonGraha.longitude;
+    if (d1LagnaMode === 'shukra' && venusGraha) return venusGraha.longitude;
+    if (d1LagnaMode === 'surya' && sunGraha) return sunGraha.longitude;
+    return chartData.lagnaLongitude;
+  }, [selectedVarga, d1LagnaMode, chartData, moonGraha, venusGraha, sunGraha]);
+
+  const effectiveLagnaLabel =
+    selectedVarga !== 'D1' || d1LagnaMode === 'lagna' ? 'Lagna' :
+    d1LagnaMode === 'chandra' ? 'Chandra Lagna' :
+    d1LagnaMode === 'shukra' ? 'Shukra Lagna' : 'Surya Lagna';
+
+  // Combine Navagrahas + Outer Planets (Uranus, Neptune, Pluto) with Bhava relative to effectiveLagnaRashi
+  const allChartBodies = useMemo(() => {
+    const outerAsChartBodies = (chartData.outerPlanets || []).map((p, i) => ({
+      id: 100 + i,
+      name: p.name,
+      glyph: p.glyph,
+      longitude: p.longitude,
+      rashiIdx: p.rashiIdx,
+      bhava: ((p.rashiIdx - effectiveLagnaRashi + 12) % 12) + 1,
+      isRetrograde: p.isRetrograde,
+      isCombust: false,
+      isOuter: true,
+    }));
+    return [
+      ...chartData.grahas.map((g) => ({
+        ...g,
+        bhava: ((g.rashiIdx - effectiveLagnaRashi + 12) % 12) + 1,
+        isOuter: false,
+      })),
+      ...outerAsChartBodies,
+    ];
+  }, [chartData, effectiveLagnaRashi]);
 
   const vargaOptions: { id: DivisionalChartId; label: string }[] = [
     { id: 'D1', label: 'D1 — Rāśi' },
@@ -129,14 +194,14 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
     { id: 'D60', label: 'D60 — Ṣaṣṭyāṃśa' },
   ];
 
-  // Helper: map bhava number 1..12 to list of grahas
+  // Helper: map bhava number 1..12 to list of grahas + outer planets
   const getGrahasInBhava = (bhavaNum: number) => {
-    return chartData.grahas.filter(g => g.bhava === bhavaNum);
+    return allChartBodies.filter(g => g.bhava === bhavaNum);
   };
 
   // Helper: get Rashi index for Bhava (1..12)
   const getRashiForBhava = (bhavaNum: number) => {
-    return (chartData.lagnaRashiIdx + (bhavaNum - 1)) % 12;
+    return (effectiveLagnaRashi + (bhavaNum - 1)) % 12;
   };
 
   // Full Indian Jyotish planet name (Surya, Chandra, Mangala, Budha, Guru, Shukra, Shani, Rahu, Ketu)
@@ -184,6 +249,278 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Sub-navigation: Charts & Ephemeris | Vimshottari Dasha | Gochara (Transits) */}
+      <div className="flex flex-wrap items-center gap-2 bg-slate-900/90 border border-slate-800 rounded-2xl p-2 shadow-md">
+        <button
+          onClick={() => setSubSection('charts')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            subSection === 'charts'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
+          }`}
+        >
+          Kundali &amp; Vargas
+        </button>
+        <button
+          onClick={() => setSubSection('shadbala')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            subSection === 'shadbala'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
+          }`}
+        >
+          Shadbala &amp; Bhavabala
+        </button>
+        <button
+          onClick={() => setSubSection('dasha')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            subSection === 'dasha'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
+          }`}
+        >
+          Vimshottari Dasha
+        </button>
+        <button
+          onClick={() => setSubSection('gochara')}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            subSection === 'gochara'
+              ? 'bg-amber-600 text-white shadow-sm'
+              : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
+          }`}
+        >
+          Gochara (Transits)
+        </button>
+      </div>
+
+      {subSection === 'shadbala' && (
+        <div className="space-y-6">
+          {/* 1. Shadbala Graph + Table */}
+          <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-5 shadow-xl space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-800">
+              <div>
+                <h3 className="font-heading font-bold text-base text-amber-200">
+                  Shadbala — 6-Fold Planetary Strength (Ranked by Ratio)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Bars are Rupas (1 Rupa = 60 Virupas); the vertical gold line across each bar marks the minimum required for that graha.
+                </p>
+              </div>
+            </div>
+
+            {/* Shadbala Horizontal Bar Graph */}
+            {(() => {
+              const maxScale = Math.max(8.5, ...shadbalaList.map((s) => Math.max(s.rupas, s.requiredRupas))) * 1.08;
+              const grahaBarColor: Record<number, { bar: string; text: string }> = {
+                0: { bar: 'bg-orange-500', text: 'text-orange-400' },
+                1: { bar: 'bg-slate-400', text: 'text-slate-300' },
+                2: { bar: 'bg-rose-500', text: 'text-rose-400' },
+                3: { bar: 'bg-emerald-500', text: 'text-emerald-400' },
+                4: { bar: 'bg-amber-400', text: 'text-amber-300' },
+                5: { bar: 'bg-pink-600', text: 'text-pink-400' },
+                6: { bar: 'bg-indigo-500', text: 'text-indigo-400' },
+              };
+              return (
+                <div className="space-y-2.5 bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+                  {shadbalaList.map((s) => {
+                    const colors = grahaBarColor[s.grahaId] || { bar: 'bg-amber-500', text: 'text-amber-300' };
+                    const barPct = Math.min(100, Math.max(2, (s.rupas / maxScale) * 100));
+                    const minPct = Math.min(99, Math.max(1, (s.requiredRupas / maxScale) * 100));
+                    return (
+                      <div key={s.grahaId} className="grid grid-cols-12 items-center gap-3 text-xs">
+                        <div className={`col-span-3 sm:col-span-2 font-semibold ${colors.text}`}>
+                          {s.name}
+                        </div>
+                        <div className="col-span-7 sm:col-span-9 relative h-5 bg-slate-900 rounded-md overflow-visible border border-slate-800/80">
+                          <div
+                            className={`${colors.bar} h-full rounded-md transition-all duration-300`}
+                            style={{ width: `${barPct}%` }}
+                          />
+                          {/* Minimum required threshold line */}
+                          <div
+                            className="absolute top-[-3px] bottom-[-3px] w-[2px] bg-amber-300 shadow-[0_0_6px_rgba(251,191,36,0.9)]"
+                            style={{ left: `${minPct}%` }}
+                            title={`Minimum required: ${s.requiredRupas} Rupas`}
+                          />
+                        </div>
+                        <div className="col-span-2 sm:col-span-1 text-right font-mono font-bold text-amber-200">
+                          {s.rupas.toFixed(1)}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
+            {/* Shadbala Detailed Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[820px]">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <th className="py-2 px-2">Graha</th>
+                    <th className="py-2 px-2">Sthana</th>
+                    <th className="py-2 px-2">Dig</th>
+                    <th className="py-2 px-2">Kala</th>
+                    <th className="py-2 px-2">Cheshta</th>
+                    <th className="py-2 px-2">Naisargika</th>
+                    <th className="py-2 px-2">Drik</th>
+                    <th className="py-2 px-2">Rupa</th>
+                    <th className="py-2 px-2">Min</th>
+                    <th className="py-2 px-2">Ratio</th>
+                    <th className="py-2 px-2">Ishta</th>
+                    <th className="py-2 px-2">Kashta</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {shadbalaList.map((s) => (
+                    <tr key={s.grahaId} className="hover:bg-slate-800/40">
+                      <td className="py-2.5 px-2 font-semibold text-slate-100">{s.name}</td>
+                      <td
+                        className="py-2.5 px-2 font-mono text-slate-300 underline decoration-dotted decoration-slate-600 cursor-help"
+                        title={`Uchcha: ${s.sthanaBreakdown.uchcha} | Saptavargaja: ${s.sthanaBreakdown.saptavargaja} | Ojayugma: ${s.sthanaBreakdown.ojayugma} | Kendradi: ${s.sthanaBreakdown.kendradi} | Drekkana: ${s.sthanaBreakdown.drekkana}`}
+                      >
+                        {Math.round(s.sthana)}
+                      </td>
+                      <td className="py-2.5 px-2 font-mono text-slate-300">{Math.round(s.dig)}</td>
+                      <td
+                        className="py-2.5 px-2 font-mono text-slate-300 underline decoration-dotted decoration-slate-600 cursor-help"
+                        title={`Nathonnata: ${s.kalaBreakdown.nathonnata} | Paksha: ${s.kalaBreakdown.paksha} | Tribhaga: ${s.kalaBreakdown.tribhaga} | Abda: ${s.kalaBreakdown.abda} | Masa: ${s.kalaBreakdown.masa} | Vara: ${s.kalaBreakdown.vara} | Hora: ${s.kalaBreakdown.hora} | Ayana: ${s.kalaBreakdown.ayana}`}
+                      >
+                        {Math.round(s.kala)}
+                      </td>
+                      <td className="py-2.5 px-2 font-mono text-slate-300">{Math.round(s.cheshta)}</td>
+                      <td className="py-2.5 px-2 font-mono text-slate-300">{Math.round(s.naisargika)}</td>
+                      <td className="py-2.5 px-2 font-mono text-slate-300">{Math.round(s.drik)}</td>
+                      <td className="py-2.5 px-2 font-mono font-bold text-amber-300">{s.rupas.toFixed(1)}</td>
+                      <td className="py-2.5 px-2 font-mono text-slate-400">{s.requiredRupas.toFixed(1)}</td>
+                      <td className={`py-2.5 px-2 font-mono font-bold ${s.isStrong ? 'text-amber-200' : 'text-slate-400'}`}>
+                        {s.ratio.toFixed(2)}
+                      </td>
+                      <td className="py-2.5 px-2 font-mono text-emerald-400 font-semibold">{s.ishta}</td>
+                      <td className="py-2.5 px-2 font-mono text-rose-400 font-semibold">{s.kashta}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* 2. Bhavabala Vertical Column Graph + Table */}
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-5">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+              <div>
+                <h3 className="font-heading font-bold text-base text-amber-200">
+                  Bhavabala — 12-House Strength (BPHS Ch. 27)
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Each house&apos;s strength in Virupas &amp; Rupas: Lord&apos;s Shadbala + Bhava Digbala + Parashari Bhava Drishti. Top 3 houses highlighted in gold.
+                </p>
+              </div>
+            </div>
+
+            {/* Bhavabala Vertical Bar Chart (Houses 1..12) */}
+            {(() => {
+              const maxR = Math.max(9.5, ...bhavabalaList.map((b) => b.rupas));
+              return (
+                <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 pt-6">
+                  <div className="grid grid-cols-12 gap-1.5 sm:gap-2.5 items-end h-44">
+                    {bhavabalaList.map((b) => {
+                      const heightPct = Math.max(12, Math.round((b.rupas / maxR) * 100));
+                      const isTop3 = b.rank <= 3;
+                      return (
+                        <div key={b.bhava} className="flex flex-col items-center justify-end h-full gap-1">
+                          <span className={`text-[10px] font-mono font-bold ${isTop3 ? 'text-amber-300' : 'text-slate-400'}`}>
+                            {b.rupas.toFixed(1)}
+                          </span>
+                          <div className="w-full flex items-end justify-center flex-1">
+                            <div
+                              className={`w-full max-w-[34px] rounded-t-md transition-all duration-300 ${
+                                isTop3
+                                  ? 'bg-gradient-to-t from-amber-500 to-yellow-300 shadow-[0_0_10px_rgba(251,191,36,0.35)]'
+                                  : 'bg-amber-700/60 hover:bg-amber-600/70'
+                              }`}
+                              style={{ height: `${heightPct}%` }}
+                              title={`House ${b.bhava} (${b.rashiName}, Lord ${b.lordName}): ${b.rupas.toFixed(2)} Rupas (Rank #${b.rank})`}
+                            />
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-300">{b.bhava}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Bhavabala Detailed Table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[700px]">
+                <thead>
+                  <tr className="border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                    <th className="py-2 px-2">House</th>
+                    <th className="py-2 px-2">Rashi</th>
+                    <th className="py-2 px-2">Lord</th>
+                    <th className="py-2 px-2">Shadbala</th>
+                    <th className="py-2 px-2">Dig</th>
+                    <th className="py-2 px-2">Drishti</th>
+                    <th className="py-2 px-2">Rupa</th>
+                    <th className="py-2 px-2">Rank</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {bhavabalaList.map((b) => (
+                    <tr key={b.bhava} className="hover:bg-slate-800/40">
+                      <td className="py-2.5 px-2 font-semibold text-amber-200">{b.bhava}</td>
+                      <td className="py-2.5 px-2 text-slate-200">{b.rashiName}</td>
+                      <td className="py-2.5 px-2 font-medium text-slate-300">{b.lordName}</td>
+                      <td className="py-2.5 px-2 font-mono text-amber-200">{Math.round(b.bhavadhipati)}</td>
+                      <td className="py-2.5 px-2 font-mono text-slate-300">{Math.round(b.dig)}</td>
+                      <td className="py-2.5 px-2 font-mono text-slate-300">{Math.round(b.drishti)}</td>
+                      <td className="py-2.5 px-2 font-mono font-bold text-amber-300">{b.rupas.toFixed(1)}</td>
+                      <td className="py-2.5 px-2">
+                        <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                          b.rank <= 3
+                            ? 'bg-amber-500/25 text-amber-300 border border-amber-500/40'
+                            : b.rank <= 8
+                            ? 'bg-slate-800 text-slate-300'
+                            : 'bg-slate-900 text-slate-500'
+                        }`}>
+                          #{b.rank}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {subSection === 'dasha' && (
+        <DashaView
+          birthDate={birthDateTime}
+          moonLongitude={moonGraha ? moonGraha.longitude : 0}
+          currentDate={currentDate}
+          selectedCity={selectedCity}
+          ayanamsha={ayanamsha}
+        />
+      )}
+
+      {subSection === 'gochara' && (
+        <GocharaView
+          currentDate={currentDate}
+          selectedCity={selectedCity}
+          ayanamsha={ayanamsha}
+          natalMoonRashi={moonRashi}
+          natalLagnaRashi={d1LagnaRashi}
+          natalMoonNakshatra={moonNakshatraIdx}
+        />
+      )}
+
+      {subSection === 'charts' && (
+      <>
       {/* Birth Date & Exact Birth Time Configuration Bar */}
       <div className="bg-gradient-to-r from-slate-900 via-slate-900 to-amber-950/30 border border-amber-500/30 rounded-2xl p-4 shadow-xl">
         <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
@@ -210,18 +547,12 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
           {/* Right: Date & Time Pickers & Stepper Controls */}
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Date Input */}
-            <div className="flex items-center gap-2 bg-slate-950/90 border border-slate-700/80 px-3 py-1.5 rounded-xl">
-              <Calendar className="w-4 h-4 text-amber-400" />
-              <input
-                type="date"
-                value={dateInputVal}
-                onChange={(e) => updateBirthDate(e.target.value)}
-                className="bg-transparent text-slate-200 text-xs font-semibold focus:outline-none cursor-pointer"
+            <div className="flex items-center bg-slate-950/90 border border-slate-700/80 px-3 py-1.5 rounded-xl">
+              <DatePickerField
+                date={birthDateTime}
+                onChange={(val) => updateBirthDate(val)}
                 title="Select Birth Date"
               />
-              <span className="text-[11px] text-amber-300 font-mono font-medium hidden sm:inline">
-                ({formatDateDDMMYYYY(birthDateTime)})
-              </span>
             </div>
 
             {/* Time (HH:MM:SS) Inputs */}
@@ -318,10 +649,10 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
 
       {/* 1. Header Toolbar: Chart Style, Varga Selector, Profile Management */}
       <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-4 shadow-xl flex flex-wrap items-center justify-between gap-4">
-        {/* Left: Varga Select */}
-        <div className="flex items-center gap-2">
+        {/* Left: Varga Select + D1 Reference Lagna Selector */}
+        <div className="flex flex-wrap items-center gap-2">
           <Layers className="w-4 h-4 text-amber-400" />
-          <span className="text-xs font-semibold text-slate-300">Divisional Chart (Varga):</span>
+          <span className="text-xs font-semibold text-slate-300">Varga:</span>
           <select
             value={selectedVarga}
             onChange={(e) => setSelectedVarga(e.target.value as DivisionalChartId)}
@@ -333,39 +664,63 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               </option>
             ))}
           </select>
+
+          {selectedVarga === 'D1' && (
+            <select
+              value={d1LagnaMode}
+              onChange={(e) => setD1LagnaMode(e.target.value as 'lagna' | 'chandra' | 'shukra' | 'surya')}
+              className="bg-slate-800 border border-amber-500/40 rounded-lg px-2.5 py-1.5 text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
+              title="Reference Lagna for D1 Chart"
+            >
+              <option value="lagna" className="bg-slate-900 text-slate-100">Lagna (Ascendant)</option>
+              <option value="chandra" className="bg-slate-900 text-slate-100">Chandra Lagna (Moon)</option>
+              <option value="shukra" className="bg-slate-900 text-slate-100">Shukra Lagna (Venus)</option>
+              <option value="surya" className="bg-slate-900 text-slate-100">Surya Lagna (Sun)</option>
+            </select>
+          )}
         </div>
 
-        {/* Center: Chart Style (North, South, East) */}
-        <div className="flex items-center gap-1 bg-slate-800/80 border border-slate-700 rounded-lg p-0.5 text-xs">
+        {/* Center: Chart Style (North, South, East, Rashi Chakra) */}
+        <div className="flex flex-wrap items-center gap-1 bg-slate-800/80 border border-slate-700 rounded-lg p-0.5 text-xs">
           <button
             onClick={() => setChartStyle('north')}
-            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+            className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
               chartStyle === 'north' 
                 ? 'bg-amber-600 text-white shadow-sm' 
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            North Indian (Diamond)
+            North Indian
           </button>
           <button
             onClick={() => setChartStyle('south')}
-            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+            className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
               chartStyle === 'south' 
                 ? 'bg-amber-600 text-white shadow-sm' 
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            South Indian (Box)
+            South Indian
           </button>
           <button
             onClick={() => setChartStyle('east')}
-            className={`px-3 py-1 rounded-md font-medium transition-colors ${
+            className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
               chartStyle === 'east' 
                 ? 'bg-amber-600 text-white shadow-sm' 
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             East Indian
+          </button>
+          <button
+            onClick={() => setChartStyle('chakra')}
+            className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+              chartStyle === 'chakra' 
+                ? 'bg-amber-600 text-white shadow-sm' 
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Rashi Chakra
           </button>
         </div>
 
@@ -416,13 +771,15 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
         {/* Left Chart SVG Container */}
         <div className="lg:col-span-7 bg-slate-900/90 border border-amber-500/30 rounded-2xl p-5 shadow-2xl flex flex-col items-center justify-center min-h-[460px]">
           <div className="w-full flex items-center justify-between mb-3 text-xs">
-            <span className="font-heading font-bold text-amber-300 text-sm">{chartData.chartTitle}</span>
+            <span className="font-heading font-bold text-amber-300 text-sm">
+              {chartData.chartTitle}{selectedVarga === 'D1' && d1LagnaMode !== 'lagna' ? ` (${effectiveLagnaLabel})` : ''}
+            </span>
             <span className="text-slate-400">
-              Lagna: <strong className="text-slate-200">{RASHIS[chartData.lagnaRashiIdx].en} ({chartData.lagnaDegreeFormatted})</strong>
+              {effectiveLagnaLabel}: <strong className="text-slate-200">{RASHIS[effectiveLagnaRashi].en}</strong>
             </span>
           </div>
 
-          {/* NORTH INDIAN DIAMOND CHART SVG */}
+          {/* NORTH INDIAN DIAMOND CHART SVG (House 1 = Active Ascendant/Lagna Rashi at Top Diamond) */}
           {chartStyle === 'north' && (
             <svg 
               viewBox="0 0 400 400" 
@@ -436,155 +793,49 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               {/* Inner Diamond */}
               <polygon points="200,10 390,200 200,390 10,200" fill="none" stroke="#d97706" strokeWidth="1.8" />
 
-              {/* HOUSE LABELS & GRAHAS (FULL NAMES) */}
-              {/* House 1 (Top Center Diamond) */}
-              <text x="200" y="70" textAnchor="middle" className="text-[11px] font-bold fill-amber-400">
-                {getRashiForBhava(1) + 1}
-              </text>
-              <text x="200" y="92" textAnchor="middle" className="text-[10px] font-semibold fill-slate-100">
-                {getGrahasInBhava(1).map((g, idx) => (
-                  <tspan key={g.id} x="200" dy={idx === 0 ? "0" : "13"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
+              {/* Center Emblem */}
+              <circle cx="200" cy="200" r="18" fill="#090d16" stroke="#d97706" strokeWidth="1.2" />
+              <text x="200" y="203" textAnchor="middle" className="text-[9px] font-heading font-bold fill-amber-300">
+                {selectedVarga}
               </text>
 
-              {/* House 2 (Top Left Triangle) */}
-              <text x="125" y="45" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(2) + 1}
-              </text>
-              <text x="115" y="68" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(2).map((g, idx) => (
-                  <tspan key={g.id} x="115" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 3 (Far Left Top Triangle) */}
-              <text x="45" y="125" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(3) + 1}
-              </text>
-              <text x="68" y="112" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(3).map((g, idx) => (
-                  <tspan key={g.id} x="68" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 4 (Left Diamond) */}
-              <text x="80" y="190" textAnchor="middle" className="text-[11px] font-bold fill-amber-400">
-                {getRashiForBhava(4) + 1}
-              </text>
-              <text x="105" y="206" textAnchor="middle" className="text-[10px] font-semibold fill-slate-100">
-                {getGrahasInBhava(4).map((g, idx) => (
-                  <tspan key={g.id} x="105" dy={idx === 0 ? "0" : "13"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 5 (Far Left Bottom Triangle) */}
-              <text x="45" y="275" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(5) + 1}
-              </text>
-              <text x="68" y="295" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(5).map((g, idx) => (
-                  <tspan key={g.id} x="68" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 6 (Bottom Left Triangle) */}
-              <text x="125" y="355" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(6) + 1}
-              </text>
-              <text x="115" y="330" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(6).map((g, idx) => (
-                  <tspan key={g.id} x="115" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 7 (Bottom Center Diamond) */}
-              <text x="200" y="330" textAnchor="middle" className="text-[11px] font-bold fill-amber-400">
-                {getRashiForBhava(7) + 1}
-              </text>
-              <text x="200" y="295" textAnchor="middle" className="text-[10px] font-semibold fill-slate-100">
-                {getGrahasInBhava(7).map((g, idx) => (
-                  <tspan key={g.id} x="200" dy={idx === 0 ? "0" : "13"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 8 (Bottom Right Triangle) */}
-              <text x="275" y="355" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(8) + 1}
-              </text>
-              <text x="285" y="330" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(8).map((g, idx) => (
-                  <tspan key={g.id} x="285" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 9 (Far Right Bottom Triangle) */}
-              <text x="355" y="275" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(9) + 1}
-              </text>
-              <text x="330" y="295" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(9).map((g, idx) => (
-                  <tspan key={g.id} x="330" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 10 (Right Diamond) */}
-              <text x="320" y="190" textAnchor="middle" className="text-[11px] font-bold fill-amber-400">
-                {getRashiForBhava(10) + 1}
-              </text>
-              <text x="295" y="206" textAnchor="middle" className="text-[10px] font-semibold fill-slate-100">
-                {getGrahasInBhava(10).map((g, idx) => (
-                  <tspan key={g.id} x="295" dy={idx === 0 ? "0" : "13"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 11 (Far Right Top Triangle) */}
-              <text x="355" y="125" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(11) + 1}
-              </text>
-              <text x="330" y="112" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(11).map((g, idx) => (
-                  <tspan key={g.id} x="330" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* House 12 (Top Right Triangle) */}
-              <text x="275" y="45" textAnchor="middle" className="text-[10px] font-bold fill-amber-400">
-                {getRashiForBhava(12) + 1}
-              </text>
-              <text x="285" y="68" textAnchor="middle" className="text-[9.5px] fill-slate-100">
-                {getGrahasInBhava(12).map((g, idx) => (
-                  <tspan key={g.id} x="285" dy={idx === 0 ? "0" : "12"}>
-                    {g.glyph} {getGrahaFullName(g)}
-                  </tspan>
-                ))}
-              </text>
-
-              {/* Center Lagna Indicator */}
-              <text x="200" y="204" textAnchor="middle" className="text-[11px] font-bold fill-amber-500/80 uppercase">
-                Lagna (ASC)
-              </text>
+              {[
+                { bhava: 1, x: 200, y: 98 },
+                { bhava: 2, x: 110, y: 48 },
+                { bhava: 3, x: 52, y: 105 },
+                { bhava: 4, x: 105, y: 200 },
+                { bhava: 5, x: 52, y: 295 },
+                { bhava: 6, x: 110, y: 350 },
+                { bhava: 7, x: 200, y: 295 },
+                { bhava: 8, x: 290, y: 350 },
+                { bhava: 9, x: 348, y: 295 },
+                { bhava: 10, x: 295, y: 200 },
+                { bhava: 11, x: 348, y: 105 },
+                { bhava: 12, x: 290, y: 48 },
+              ].map((house) => {
+                const rashiIdx = getRashiForBhava(house.bhava);
+                const grahasHere = getGrahasInBhava(house.bhava);
+                const isFirst = house.bhava === 1;
+                return (
+                  <g key={house.bhava}>
+                    <text x={house.x} y={house.y - 22} textAnchor="middle" className="text-[9.5px] fill-amber-400 font-bold">
+                      {rashiIdx + 1} {RASHIS[rashiIdx].en}
+                    </text>
+                    {isFirst && (
+                      <text x={house.x} y={house.y - 10} textAnchor="middle" className="text-[9px] font-bold fill-rose-400">
+                        [{effectiveLagnaLabel}]
+                      </text>
+                    )}
+                    <text x={house.x} y={isFirst ? house.y + 4 : house.y - 6} textAnchor="middle" className="text-[9px] font-medium fill-slate-100">
+                      {grahasHere.map((g, idx) => (
+                        <tspan key={g.id} x={house.x} dy={idx === 0 ? '0' : '11'}>
+                          {g.glyph} {getGrahaFullName(g)}
+                        </tspan>
+                      ))}
+                    </text>
+                  </g>
+                );
+              })}
             </svg>
           )}
 
@@ -636,8 +887,8 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
                 { rashi: 9, x: 57, y: 245, name: 'Makara' },
                 { rashi: 10, x: 57, y: 150, name: 'Kumbha' },
               ].map(box => {
-                const isLagna = box.rashi === chartData.lagnaRashiIdx;
-                const grahasHere = chartData.grahas.filter(g => g.rashiIdx === box.rashi);
+                const isLagna = box.rashi === effectiveLagnaRashi;
+                const grahasHere = allChartBodies.filter(g => g.rashiIdx === box.rashi);
 
                 return (
                   <g key={box.rashi}>
@@ -662,71 +913,64 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
             </svg>
           )}
 
-          {/* EAST INDIAN CHART SVG */}
+          {/* TRUE EAST INDIAN 3x3 BLOCK CHART (with 4 corner diagonals) */}
           {chartStyle === 'east' && (
-            <svg 
-              viewBox="0 0 400 400" 
-              className="w-full max-w-[420px] aspect-square text-slate-200 select-none drop-shadow-md"
+            <svg
+              viewBox="0 0 420 420"
+              className="w-full max-w-[430px] aspect-square text-slate-200 select-none drop-shadow-md"
             >
-              {/* Outer boundary */}
-              <rect x="10" y="10" width="380" height="380" fill="#0f172a" stroke="#d97706" strokeWidth="2.5" />
-              {/* Main Diagonals */}
-              <line x1="10" y1="10" x2="390" y2="390" stroke="#d97706" strokeWidth="1.5" />
-              <line x1="390" y1="10" x2="10" y2="390" stroke="#d97706" strokeWidth="1.5" />
-              {/* Inner Diamond */}
-              <polygon points="200,10 390,200 200,390 10,200" fill="none" stroke="#d97706" strokeWidth="1.8" />
+              {/* Outer 3x3 box */}
+              <rect x="10" y="10" width="400" height="400" fill="#0f172a" stroke="#d97706" strokeWidth="2.2" />
+              {/* 3x3 internal grid lines */}
+              <line x1="143" y1="10" x2="143" y2="410" stroke="#d97706" strokeWidth="1.5" />
+              <line x1="276" y1="10" x2="276" y2="410" stroke="#d97706" strokeWidth="1.5" />
+              <line x1="10" y1="143" x2="410" y2="143" stroke="#d97706" strokeWidth="1.5" />
+              <line x1="10" y1="276" x2="410" y2="276" stroke="#d97706" strokeWidth="1.5" />
+              {/* 4 Corner diagonals splitting corner boxes into 2 triangles each */}
+              <line x1="10" y1="10" x2="143" y2="143" stroke="#d97706" strokeWidth="1.4" />
+              <line x1="10" y1="410" x2="143" y2="276" stroke="#d97706" strokeWidth="1.4" />
+              <line x1="276" y1="276" x2="410" y2="410" stroke="#d97706" strokeWidth="1.4" />
+              <line x1="276" y1="143" x2="410" y2="10" stroke="#d97706" strokeWidth="1.4" />
 
-              {/* Center Emblem */}
-              <circle cx="200" cy="200" r="16" fill="#090d16" stroke="#d97706" strokeWidth="1.2" />
-              <text x="200" y="204" textAnchor="middle" className="text-[9px] font-heading font-bold fill-amber-300">
-                East
+              {/* Center Cell Info */}
+              <rect x="144" y="144" width="131" height="131" fill="#090d16" />
+              <text x="210" y="204" textAnchor="middle" className="text-xs font-heading font-bold fill-amber-300">
+                {selectedVarga}
+              </text>
+              <text x="210" y="220" textAnchor="middle" className="text-[10px] fill-slate-400">
+                East Indian
               </text>
 
-              {/* Fixed 12 Rashi compartments in East Indian (anti-clockwise from top diamond):
-                  1: Mesha (0) - Top diamond (200, 100)
-                  2: Vrishabha (1) - Top-left upper triangle (110, 48)
-                  3: Mithuna (2) - Top-left lower triangle (52, 105)
-                  4: Karka (3) - Left diamond (105, 200)
-                  5: Simha (4) - Bottom-left upper triangle (52, 295)
-                  6: Kanya (5) - Bottom-left lower triangle (110, 350)
-                  7: Tula (6) - Bottom diamond (200, 295)
-                  8: Vrischika (7) - Bottom-right lower triangle (290, 350)
-                  9: Dhanu (8) - Bottom-right upper triangle (348, 295)
-                  10: Makara (9) - Right diamond (295, 200)
-                  11: Kumbha (10) - Top-right lower triangle (348, 105)
-                  12: Meena (11) - Top-right upper triangle (290, 48)
-              */}
               {[
-                { rashi: 0, x: 200, y: 100, name: 'Mesha' },
-                { rashi: 1, x: 110, y: 48, name: 'Vrishabha' },
-                { rashi: 2, x: 52, y: 105, name: 'Mithuna' },
-                { rashi: 3, x: 105, y: 200, name: 'Karka' },
-                { rashi: 4, x: 52, y: 295, name: 'Simha' },
-                { rashi: 5, x: 110, y: 350, name: 'Kanya' },
-                { rashi: 6, x: 200, y: 295, name: 'Tula' },
-                { rashi: 7, x: 290, y: 350, name: 'Vrischika' },
-                { rashi: 8, x: 348, y: 295, name: 'Dhanu' },
-                { rashi: 9, x: 295, y: 200, name: 'Makara' },
-                { rashi: 10, x: 348, y: 105, name: 'Kumbha' },
-                { rashi: 11, x: 290, y: 48, name: 'Meena' },
-              ].map(box => {
-                const isLagna = box.rashi === chartData.lagnaRashiIdx;
-                const grahasHere = chartData.grahas.filter(g => g.rashiIdx === box.rashi);
-
+                { rashi: 0, label: '1 Mesha', lx: 210, ly: 28, px: 210, py: 52 },
+                { rashi: 1, label: '2 Vrishabha', lx: 98, ly: 28, px: 98, py: 50 },
+                { rashi: 2, label: '3 Mithuna', lx: 46, ly: 86, px: 54, py: 106 },
+                { rashi: 3, label: '4 Karka', lx: 76, ly: 162, px: 76, py: 184 },
+                { rashi: 4, label: '5 Simha', lx: 46, ly: 322, px: 54, py: 342 },
+                { rashi: 5, label: '6 Kanya', lx: 98, ly: 398, px: 98, py: 350 },
+                { rashi: 6, label: '7 Tula', lx: 210, ly: 398, px: 210, py: 312 },
+                { rashi: 7, label: '8 Vrishchika', lx: 322, ly: 398, px: 322, py: 350 },
+                { rashi: 8, label: '9 Dhanu', lx: 374, ly: 322, px: 366, py: 342 },
+                { rashi: 9, label: '10 Makara', lx: 344, ly: 162, px: 344, py: 184 },
+                { rashi: 10, label: '11 Kumbha', lx: 374, ly: 86, px: 364, py: 106 },
+                { rashi: 11, label: '12 Meena', lx: 322, ly: 28, px: 322, py: 50 },
+              ].map((cell) => {
+                const isLagna = cell.rashi === effectiveLagnaRashi;
+                const grahasHere = allChartBodies.filter((g) => g.rashiIdx === cell.rashi);
                 return (
-                  <g key={box.rashi}>
-                    <text x={box.x} y={box.y - 20} textAnchor="middle" className="text-[10px] fill-amber-400 font-bold">
-                      {box.name}
+                  <g key={cell.rashi}>
+                    <text x={cell.lx} y={cell.ly} textAnchor="middle" className="text-[9px] fill-amber-400/90 font-semibold">
+                      {cell.label}
                     </text>
-                    {isLagna && (
-                      <text x={box.x} y={box.y - 8} textAnchor="middle" className="text-[10px] font-bold fill-red-400">
-                        [ASC]
-                      </text>
-                    )}
-                    <text x={box.x} y={isLagna ? box.y + 6 : box.y - 4} textAnchor="middle" className="text-[9.5px] font-medium fill-slate-100">
+                    <text x={cell.px} y={cell.py} textAnchor="middle" className="text-[9px] font-semibold fill-slate-100">
+                      {isLagna && (
+                        <tspan x={cell.px} dy="0" className="fill-amber-300 font-bold">
+                          {effectiveLagnaLabel}
+                        </tspan>
+                      )}
                       {grahasHere.map((g, idx) => (
-                        <tspan key={g.id} x={box.x} dy={idx === 0 ? "0" : "12"}>
-                          {g.glyph} {getGrahaFullName(g)}
+                        <tspan key={g.id} x={cell.px} dy={idx === 0 && !isLagna ? '0' : '11'}>
+                          {g.name}{g.isRetrograde ? ' *' : ''}
                         </tspan>
                       ))}
                     </text>
@@ -735,6 +979,169 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               })}
             </svg>
           )}
+
+          {/* RASHI CHAKRA (SPATIAL CIRCULAR ZODIAC WHEEL WITH 27 NAKSHATRAS) */}
+          {chartStyle === 'chakra' && (() => {
+            const cx = 240;
+            const cy = 240;
+            const rOuter = 208;
+            const rNak = 180;
+            const rRashi = 148;
+            const toRad = (deg: number) => (deg * Math.PI) / 180;
+            const lonToAngle = (lon: number) => -90 - (lon - effectiveLagnaLon);
+
+            const planetColors: Record<string, string> = {
+              Surya: '#f97316',
+              Chandra: '#cbd5e1',
+              Mangala: '#ef4444',
+              Budha: '#22c55e',
+              Guru: '#f59e0b',
+              Shukra: '#ec4899',
+              Shani: '#6366f1',
+              Rahu: '#a855f7',
+              Ketu: '#14b8a6',
+              Uranus: '#38bdf8',
+              Neptune: '#06b6d4',
+              Pluto: '#a8a29e',
+            };
+
+            const wheelBodies = allChartBodies
+              .filter((b) => b.id !== 12)
+              .map((b) => ({
+                ...b,
+                lon: b.longitude,
+                angle: lonToAngle(b.longitude),
+              }))
+              .sort((a, b) => a.lon - b.lon);
+
+            const radiiSlots = [122, 92, 64, 134, 78, 108];
+            const placedBodies = wheelBodies.map((b, idx) => {
+              let r = radiiSlots[idx % radiiSlots.length];
+              if (idx > 0 && Math.abs(b.lon - wheelBodies[idx - 1].lon) < 16) {
+                r = radiiSlots[(idx + 2) % radiiSlots.length];
+              }
+              const rad = toRad(b.angle);
+              return {
+                ...b,
+                r,
+                x: cx + r * Math.cos(rad),
+                y: cy + r * Math.sin(rad),
+                color: planetColors[b.name] || '#fbbf24',
+              };
+            });
+
+            return (
+              <svg
+                viewBox="0 0 480 480"
+                className="w-full max-w-[460px] aspect-square select-none drop-shadow-xl"
+              >
+                <text x={cx} y="16" textAnchor="middle" className="text-[11px] font-bold fill-amber-300">
+                  {effectiveLagnaLabel} {RASHIS[effectiveLagnaRashi].en}
+                </text>
+                <polygon points={`${cx},31 ${cx - 5},22 ${cx + 5},22`} fill="#fbbf24" />
+
+                <circle cx={cx} cy={cy} r={rOuter} fill="#090d16" stroke="#d97706" strokeWidth="1.6" />
+                <circle cx={cx} cy={cy} r={rNak} fill="#0f172a" stroke="#b45309" strokeWidth="1.2" />
+                <circle cx={cx} cy={cy} r={rRashi} fill="#0b1120" stroke="#92400e" strokeWidth="1.2" />
+
+                {NAKSHATRAS.map((nak, idx) => {
+                  const startAng = lonToAngle(idx * (360 / 27));
+                  const midAng = lonToAngle((idx + 0.5) * (360 / 27));
+                  const sRad = toRad(startAng);
+                  const mRad = toRad(midAng);
+                  const rMid = (rOuter + rNak) / 2;
+                  const tx = cx + rMid * Math.cos(mRad);
+                  const ty = cy + rMid * Math.sin(mRad);
+                  let rot = midAng + 90;
+                  if (rot > 90 && rot < 270) rot += 180;
+                  return (
+                    <g key={idx}>
+                      <line
+                        x1={cx + rNak * Math.cos(sRad)}
+                        y1={cy + rNak * Math.sin(sRad)}
+                        x2={cx + rOuter * Math.cos(sRad)}
+                        y2={cy + rOuter * Math.sin(sRad)}
+                        stroke="#475569"
+                        strokeWidth="0.6"
+                      />
+                      <text
+                        x={tx}
+                        y={ty}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        transform={`rotate(${rot}, ${tx}, ${ty})`}
+                        className="text-[6.8px] fill-slate-300"
+                      >
+                        {nak.en}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                {RASHIS.map((rashi, idx) => {
+                  const startAng = lonToAngle(idx * 30);
+                  const midAng = lonToAngle(idx * 30 + 15);
+                  const sRad = toRad(startAng);
+                  const mRad = toRad(midAng);
+                  const rMid = (rNak + rRashi) / 2;
+                  const tx = cx + rMid * Math.cos(mRad);
+                  const ty = cy + rMid * Math.sin(mRad);
+                  let rot = midAng + 90;
+                  if (rot > 90 && rot < 270) rot += 180;
+                  return (
+                    <g key={idx}>
+                      <line
+                        x1={cx}
+                        y1={cy}
+                        x2={cx + rNak * Math.cos(sRad)}
+                        y2={cy + rNak * Math.sin(sRad)}
+                        stroke="#334155"
+                        strokeWidth="0.8"
+                      />
+                      <text
+                        x={tx}
+                        y={ty}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        transform={`rotate(${rot}, ${tx}, ${ty})`}
+                        className="text-[10px] font-bold fill-amber-300"
+                      >
+                        {rashi.en}
+                      </text>
+                    </g>
+                  );
+                })}
+
+                <line
+                  x1={cx}
+                  y1={cy}
+                  x2={cx}
+                  y2={cy - rNak}
+                  stroke="#fbbf24"
+                  strokeWidth="2"
+                  strokeDasharray="5,4"
+                />
+
+                {placedBodies.map((p) => (
+                  <g key={p.id}>
+                    <line x1={cx} y1={cy} x2={p.x} y2={p.y} stroke={p.color} strokeOpacity="0.45" strokeWidth="1" />
+                    <circle cx={p.x} cy={p.y} r="4" fill={p.color} stroke="#090d16" strokeWidth="1" />
+                    <text
+                      x={p.x + (p.x >= cx ? 7 : -7)}
+                      y={p.y + 3}
+                      textAnchor={p.x >= cx ? 'start' : 'end'}
+                      fill={p.color}
+                      className="text-[9px] font-semibold"
+                    >
+                      {p.name}{p.isRetrograde ? '*' : ''}
+                    </text>
+                  </g>
+                ))}
+
+                <circle cx={cx} cy={cy} r="5.5" fill="#3b82f6" stroke="#e2e8f0" strokeWidth="1.2" />
+              </svg>
+            );
+          })()}
         </div>
 
         {/* Right: Ghataka Chakra & Quick Astro Indicators */}
@@ -784,13 +1191,29 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               <span className="font-mono text-slate-200">{chartData.lagnaDegreeFormatted}</span>
             </div>
             <div className="flex justify-between py-1 border-b border-slate-800">
-              <span className="text-slate-400">Constellation:</span>
-              <span className="text-slate-200">{chartData.lagnaNakshatra} (Pāda {chartData.lagnaPada})</span>
+              <span className="text-slate-400">Nakshatra &amp; Pada:</span>
+              <span className="text-slate-200">{chartData.lagnaNakshatra} (Pada {chartData.lagnaPada})</span>
             </div>
-            <div className="flex justify-between py-1">
+            <div className="flex justify-between py-1 border-b border-slate-800">
               <span className="text-slate-400">Lagna Lord:</span>
               <span className="font-semibold text-slate-200">{RASHIS[chartData.lagnaRashiIdx].lord}</span>
             </div>
+            {chartData.upapadaLagna && (
+              <>
+                <div className="flex justify-between py-1 border-b border-slate-800">
+                  <span className="text-slate-400">Upapada Lagna (UL):</span>
+                  <span className="font-semibold text-amber-300">
+                    {chartData.upapadaLagna.rashiName} (Bhava {chartData.upapadaLagna.bhava})
+                  </span>
+                </div>
+                <div className="flex justify-between py-1">
+                  <span className="text-slate-400">Upapada Lagna Lord:</span>
+                  <span className="font-semibold text-emerald-300">
+                    {chartData.upapadaLagna.lord} — in {chartData.upapadaLagna.lordRashiName} (Bhava {chartData.upapadaLagna.lordBhava})
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -867,6 +1290,88 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
             ))}
           </tbody>
         </table>
+      </div>
+
+      {/* 3b. Outer Planets (Uranus, Neptune, Pluto) & Five Chaya / Aprakasha Upagrahas */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* Outer Planets */}
+        {chartData.outerPlanets && chartData.outerPlanets.length > 0 && (
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl overflow-x-auto">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+              <h3 className="font-heading font-semibold text-sm text-slate-100">
+                Outer Planets (Uranus, Neptune, Pluto)
+              </h3>
+              <span className="text-[11px] text-slate-400">Sidereal ({selectedVarga})</span>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                  <th className="py-2 px-2">Planet</th>
+                  <th className="py-2 px-2">Rashi</th>
+                  <th className="py-2 px-2">Degree</th>
+                  <th className="py-2 px-2">Bhava</th>
+                  <th className="py-2 px-2">Nakshatra &amp; Pada</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {chartData.outerPlanets.map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-800/40">
+                    <td className="py-2 px-2 font-semibold text-slate-100">
+                      <span className="mr-1.5 text-sky-300">{p.glyph}</span>
+                      {p.name}
+                      <span className="text-[10px] text-slate-400 ml-1">({p.sanskritName})</span>
+                      {p.isRetrograde && (
+                        <span className="ml-1 text-[9px] bg-rose-500/20 text-rose-300 px-1 rounded font-bold">R</span>
+                      )}
+                    </td>
+                    <td className="py-2 px-2 text-slate-200">{p.rashiName}</td>
+                    <td className="py-2 px-2 font-mono text-slate-300">{p.degreeFormatted}</td>
+                    <td className="py-2 px-2 text-amber-300 font-semibold">Bhava {p.bhava}</td>
+                    <td className="py-2 px-2 text-slate-300">
+                      {p.nakshatraName} <span className="text-slate-500">(P{p.pada})</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* Five Chaya / Aprakasha Upagrahas */}
+        {chartData.upagrahas && chartData.upagrahas.length > 0 && (
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl overflow-x-auto">
+            <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
+              <h3 className="font-heading font-semibold text-sm text-slate-100">
+                Five Chaya / Aprakasha Upagrahas
+              </h3>
+              <span className="text-[11px] text-slate-400">BPHS Ch. 3</span>
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-800 text-slate-400 uppercase text-[10px] tracking-wider">
+                  <th className="py-2 px-2">Upagraha</th>
+                  <th className="py-2 px-2">Rashi</th>
+                  <th className="py-2 px-2">Degree</th>
+                  <th className="py-2 px-2">Bhava</th>
+                  <th className="py-2 px-2">Nakshatra &amp; Pada</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {chartData.upagrahas.map((u) => (
+                  <tr key={u.id} className="hover:bg-slate-800/40" title={`Formula: ${u.formula}`}>
+                    <td className="py-2 px-2 font-semibold text-purple-200">{u.name}</td>
+                    <td className="py-2 px-2 text-slate-200">{u.rashiName}</td>
+                    <td className="py-2 px-2 font-mono text-slate-300">{u.degreeFormatted}</td>
+                    <td className="py-2 px-2 text-amber-300 font-semibold">Bhava {u.bhava}</td>
+                    <td className="py-2 px-2 text-slate-300">
+                      {u.nakshatraName} <span className="text-slate-500">(P{u.pada})</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       {/* 4. Graha Maitrī Cakra (Natural & Panchadha Planetary Relationships) */}
@@ -993,6 +1498,8 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
             </div>
           </div>
         </div>
+      )}
+      </>
       )}
     </div>
   );

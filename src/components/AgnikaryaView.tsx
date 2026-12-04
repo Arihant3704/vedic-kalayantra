@@ -17,6 +17,22 @@ interface AgnikaryaViewProps {
   ayanamsha?: AyanamshaMode;
 }
 
+// Classical Rashi -> Nakshatra mapping (each 30° Rashi spans 2.25 Nakshatras = 3 possible Nakshatras)
+const RASHI_NAKSHATRAS: number[][] = [
+  [0, 1, 2],     // 0 Mesha: Ashwini, Bharani, Krittika
+  [2, 3, 4],     // 1 Vrishabha: Krittika, Rohini, Mrigashira
+  [4, 5, 6],     // 2 Mithuna: Mrigashira, Ardra, Punarvasu
+  [6, 7, 8],     // 3 Karka: Punarvasu, Pushya, Ashlesha
+  [9, 10, 11],   // 4 Simha: Magha, Purva Phalguni, Uttara Phalguni
+  [11, 12, 13],  // 5 Kanya: Uttara Phalguni, Hasta, Chitra
+  [13, 14, 15],  // 6 Tula: Chitra, Swati, Vishakha
+  [15, 16, 17],  // 7 Vrishchika: Vishakha, Anuradha, Jyeshtha
+  [18, 19, 20],  // 8 Dhanu: Mula, Purva Ashadha, Uttara Ashadha
+  [20, 21, 22],  // 9 Makara: Uttara Ashadha, Shravana, Dhanishtha
+  [22, 23, 24],  // 10 Kumbha: Dhanishtha, Shatabhisha, Purva Bhadrapada
+  [24, 25, 26],  // 11 Meena: Purva Bhadrapada, Uttara Bhadrapada, Revati
+];
+
 export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
   currentDate = new Date(),
   city = DEFAULT_CITY,
@@ -27,6 +43,16 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
   const [scanDays, setScanDays] = useState<number>(15);
   const [suitableOnly, setSuitableOnly] = useState<boolean>(false);
   const [subTab, setSubTab] = useState<'muhurta' | 'tarabala' | 'agnivasa'>('muhurta');
+
+  const allowedNakshatras = RASHI_NAKSHATRAS[janmaRashi] || [0, 1, 2];
+
+  const handleRashiChange = (newRashi: number) => {
+    setJanmaRashi(newRashi);
+    const validNaks = RASHI_NAKSHATRAS[newRashi] || [0, 1, 2];
+    if (!validNaks.includes(janmaNakshatra)) {
+      setJanmaNakshatra(validNaks[0]);
+    }
+  };
 
   const scanResult = useMemo(
     () => calculateAgnikaryaMuhurtas(currentDate, city, ayanamsha, janmaRashi, janmaNakshatra, scanDays),
@@ -66,7 +92,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
             </label>
             <select
               value={janmaRashi}
-              onChange={(e) => setJanmaRashi(Number(e.target.value))}
+              onChange={(e) => handleRashiChange(Number(e.target.value))}
               className="w-full bg-slate-950/80 border border-amber-500/30 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
             >
               {RASHIS.map((r, idx) => (
@@ -79,18 +105,21 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
 
           <div>
             <label className="block text-[11px] uppercase tracking-wider text-amber-300/80 mb-1">
-              Janma Nakṣatra (Birth Star)
+              Janma Nakshatra (for {RASHIS[janmaRashi].en})
             </label>
             <select
               value={janmaNakshatra}
               onChange={(e) => setJanmaNakshatra(Number(e.target.value))}
               className="w-full bg-slate-950/80 border border-amber-500/30 rounded-xl px-3 py-2 text-sm text-slate-100 focus:outline-none focus:border-amber-400"
             >
-              {NAKSHATRAS.map((n, idx) => (
-                <option key={idx} value={idx}>
-                  {idx + 1}. {n.en} ({n.devanagari})
-                </option>
-              ))}
+              {allowedNakshatras.map((idx) => {
+                const n = NAKSHATRAS[idx];
+                return (
+                  <option key={idx} value={idx}>
+                    {idx + 1}. {n.en} ({n.devanagari})
+                  </option>
+                );
+              })}
             </select>
           </div>
 

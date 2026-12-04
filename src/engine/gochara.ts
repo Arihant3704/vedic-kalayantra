@@ -1,5 +1,7 @@
-import { GrahaPosition } from '../types/kalayantra';
+import * as Astronomy from 'astronomy-engine';
+import { AyanamshaMode, GrahaPosition } from '../types/kalayantra';
 import { GRAHAS, RASHIS } from './kosha';
+import { getAyanamsha, getTropicalLongitude, normalize360 } from './astronomy';
 
 export interface SadeSatiStatus {
   isActive: boolean;
@@ -140,5 +142,107 @@ export function calculateGochara(
     kantakaShani,
     guruBenefic,
     grahas,
+  };
+}
+
+export interface SadeSatiTimeline {
+  isActiveNow: boolean;
+  activePhase: 'Rising (1st Phase)' | 'Peak (2nd Phase)' | 'Setting (3rd Phase)' | 'None';
+  risingRashi: string;
+  peakRashi: string;
+  settingRashi: string;
+  risingStart: Date | null;
+  peakStart: Date | null;
+  settingStart: Date | null;
+  endDate: Date | null;
+}
+
+function getSaturnSiderealRashi(date: Date, ayanamshaMode: AyanamshaMode): number {
+  const t = Astronomy.MakeTime(date);
+  const trop = getTropicalLongitude(Astronomy.Body.Saturn, t).lon;
+  const ayan = getAyanamsha(t.ut, ayanamshaMode);
+  return Math.floor(normalize360(trop - ayan) / 30) % 12;
+}
+
+function findRashiEntry(startMs: number, endMs: number, targetRashi: number, ayanamshaMode: AyanamshaMode): Date {
+  let lo = startMs;
+  let hi = endMs;
+  while (hi - lo > 12 * 3600000) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (getSaturnSiderealRashi(new Date(mid), ayanamshaMode) === targetRashi) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  return new Date(hi);
+}
+
+/**
+ * Compute the current (if active) or next upcoming Sade Sati timeline (~7.5 years)
+ * by scanning Saturn's sidereal sign transits across 12th, 1st, and 2nd from Janma Rashi.
+ */
+export function calculateSadeSatiTimeline(
+  refDate: Date,
+  natalMoonRashi: number,
+  ayanamshaMode: AyanamshaMode = 'lahiri'
+): SadeSatiTimeline {
+  const r12 = (natalMoonRashi + 11) % 12;
+  const r1 = natalMoonRashi;
+  const r2 = (natalMoonRashi + 1) % 12;
+  const r3 = (natalMoonRashi + 2) % 12;
+
+  const curRashi = getSaturnSiderealRashi(refDate, ayanamshaMode);
+  const isActiveNow = curRashi === r12 || curRashi === r1 || curRashi === r2;
+  const activePhase: SadeSatiTimeline['activePhase'] =
+    curRashi === r12 ? 'Rising (1st Phase)' :
+    curRashi === r1 ? 'Peak (2nd Phase)' :
+    curRashi === r2 ? 'Setting (3rd Phase)' : 'None';
+
+  const dayMs = 86400000;
+  const stepMs = 30 * dayMs;
+  const scanStart = refDate.getTime() - (isActiveNow ? 9 * 365 * dayMs : 0);
+  const scanEnd = refDate.getTime() + 31 * 365 * dayMs;
+
+  let risingStart: Date | null = null;
+  let peakStart: Date | null = null;
+  let settingStart: Date | null = null;
+  let endDate: Date | null = null;
+
+  let prevR = getSaturnSiderealRashi(new Date(scanStart), ayanamshaMode);
+  for (let ms = scanStart + stepMs; ms <= scanEnd; ms += stepMs) {
+    const curR = getSaturnSiderealRashi(new Date(ms), ayanamshaMode);
+    if (curR !== prevR) {
+      if (!risingStart && curR === r12 && prevR === (r12 + 11) % 12) {
+        risingStart = findRashiEntry(ms - stepMs, ms, r12, ayanamshaMode);
+      } else if (risingStart && !peakStart && curR === r1 && prevR === r12) {
+        peakStart = findRashiEntry(ms - stepMs, ms, r1, ayanamshaMode);
+      } else if (peakStart && !settingStart && curR === r2 && prevR === r1) {
+        settingStart = findRashiEntry(ms - stepMs, ms, r2, ayanamshaMode);
+      } else if (settingStart && !endDate && curR === r3 && prevR === r2) {
+        endDate = findRashiEntry(ms - stepMs, ms, r3, ayanamshaMode);
+        if (endDate.getTime() < refDate.getTime()) {
+          risingStart = null;
+          peakStart = null;
+          settingStart = null;
+          endDate = null;
+        } else {
+          break;
+        }
+      }
+    }
+    prevR = curR;
+  }
+
+  return {
+    isActiveNow,
+    activePhase,
+    risingRashi: RASHIS[r12].en,
+    peakRashi: RASHIS[r1].en,
+    settingRashi: RASHIS[r2].en,
+    risingStart,
+    peakStart,
+    settingStart,
+    endDate,
   };
 }

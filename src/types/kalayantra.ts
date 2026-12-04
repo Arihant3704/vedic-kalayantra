@@ -12,7 +12,7 @@ export type MonthSystem = 'amavasyanta' | 'purnimanta';
 
 export type CalendarSystem = 'vikram_samvat' | 'vikram_kartak' | 'shaka_samvat' | 'saura';
 
-export type ChartStyle = 'north' | 'south' | 'east';
+export type ChartStyle = 'north' | 'south' | 'east' | 'chakra';
 
 export type DivisionalChartId = 
   | 'D1' | 'D2' | 'D3' | 'D4' | 'D7' | 'D9' 
@@ -42,6 +42,7 @@ export interface TithiInfo {
   tithiInPaksha: number; // 1..15
   deity: string;
   nature: 'Nanda' | 'Bhadra' | 'Jaya' | 'Rikta' | 'Poorna';
+  startTime?: Date;
   endTime?: Date;
   percentElapsed?: number;
   isKshaya?: boolean;
@@ -62,6 +63,7 @@ export interface NakshatraInfo {
   gana: 'Deva' | 'Manushya' | 'Rakshasa';
   nadi: 'Adi' | 'Madhya' | 'Antya';
   yoni: string;
+  startTime?: Date;
   endTime?: Date;
   percentElapsed?: number;
 }
@@ -70,6 +72,7 @@ export interface YogaInfo {
   idx: number; // 0..26
   name: string;
   isAuspicious: boolean;
+  startTime?: Date;
   endTime?: Date;
   percentElapsed?: number;
 }
@@ -80,6 +83,7 @@ export interface KaranaInfo {
   name: string;
   isFixed: boolean;
   isBhadra: boolean; // Vishti karana is Bhadra
+  startTime?: Date;
   endTime?: Date;
   percentElapsed?: number;
 }
@@ -257,6 +261,43 @@ export interface BhavaDetail {
   grahas: GrahaPosition[];
 }
 
+export interface OuterPlanetPosition {
+  id: 'uranus' | 'neptune' | 'pluto';
+  name: string;
+  sanskritName: string;
+  glyph: string;
+  longitude: number;
+  rashiIdx: number;
+  rashiName: string;
+  degreeFormatted: string;
+  nakshatraName: string;
+  pada: number;
+  bhava: number;
+  isRetrograde: boolean;
+}
+
+export interface UpagrahaPosition {
+  id: 'dhuma' | 'vyatipata' | 'parivesha' | 'indrachapa' | 'upaketu';
+  name: string;
+  longitude: number;
+  rashiIdx: number;
+  rashiName: string;
+  degreeFormatted: string;
+  nakshatraName: string;
+  pada: number;
+  bhava: number;
+  formula: string;
+}
+
+export interface UpapadaLagnaInfo {
+  rashiIdx: number;
+  rashiName: string;
+  bhava: number;
+  lord: string;
+  lordRashiName: string;
+  lordBhava: number;
+}
+
 export interface KundaliChartData {
   chartId: DivisionalChartId;
   chartTitle: string;
@@ -267,6 +308,9 @@ export interface KundaliChartData {
   lagnaPada: number;
   grahas: GrahaPosition[];
   bhavas: BhavaDetail[];
+  outerPlanets?: OuterPlanetPosition[];
+  upagrahas?: UpagrahaPosition[];
+  upapadaLagna?: UpapadaLagnaInfo;
 }
 
 export interface DashaNode {

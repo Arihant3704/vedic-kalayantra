@@ -22,7 +22,7 @@ import {
   Sliders
 } from 'lucide-react';
 import { Language, PanchangaDay } from '../types/kalayantra';
-import { formatCityTime, formatDateDDMMYYYY } from '../engine/astronomy';
+import { formatCityTime, formatDateFull, getSunMoonSidereal, getTraditionalTime } from '../engine/astronomy';
 import { downloadPanchangaPDF, ExportPanchangaPdfOptions } from '../engine/pdfExport';
 import { 
   isPanchangaBookmarked, 
@@ -32,12 +32,25 @@ import {
   BOOKMARKS_UPDATED_EVENT 
 } from '../engine/bookmarks';
 
+import { BackendDayData, BackendFestivalItem } from '../engine/backendApi';
+import { getUiStrings } from '../engine/i18n';
+
 interface PanchangaViewProps {
   panchanga: PanchangaDay;
   language: Language;
+  currentTime?: Date;
+  backendDay?: BackendDayData | null;
+  backendFestivals?: BackendFestivalItem[] | null;
 }
 
-export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, language }) => {
+export const PanchangaView: React.FC<PanchangaViewProps> = ({
+  panchanga,
+  language,
+  currentTime,
+  backendDay,
+  backendFestivals,
+}) => {
+  const ui = getUiStrings(language);
   const [isExporting, setIsExporting] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [showPdfModal, setShowPdfModal] = useState(false);
@@ -49,6 +62,13 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
   const [showNoteModal, setShowNoteModal] = useState(false);
   const [noteInput, setNoteInput] = useState('');
   const [bookmarkFeedback, setBookmarkFeedback] = useState<string | null>(null);
+  const [liveClock, setLiveClock] = useState<Date>(() => new Date());
+
+  // Keep Vedic time (Ghadi : Vipal : Tatpara) ticking live every second
+  useEffect(() => {
+    const id = setInterval(() => setLiveClock(new Date()), 1000);
+    return () => clearInterval(id);
+  }, []);
 
   const { 
     tithi, 
@@ -59,14 +79,199 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
     solar, 
     sunMoon, 
     traditionalTime, 
-    festivals, 
+    festivals: localFestivals, 
     city,
     ayanamshaMode,
     ayanamshaValue,
     mode 
   } = panchanga;
 
+  const festivals = backendFestivals !== undefined && backendFestivals !== null ? backendFestivals : localFestivals;
+
   const dateISO = panchanga.date.toISOString().split('T')[0];
+
+  const formatTime = (d?: Date | null) => {
+    return formatCityTime(d, city.tz, false);
+  };
+
+  // Reference instant for proportional element progress bars:
+  // If viewing today, track live elapsed life; otherwise evaluate at sunrise (udaya) or selected time (current).
+  const now = liveClock || currentTime || new Date();
+  const isViewingToday =
+    panchanga.date.getFullYear() === now.getFullYear() &&
+    panchanga.date.getMonth() === now.getMonth() &&
+    panchanga.date.getDate() === now.getDate();
+  const refTimeMs = isViewingToday
+    ? now.getTime()
+    : (mode === 'udaya' ? sunMoon.sunrise.getTime() : panchanga.date.getTime());
+
+  const computeLifePct = (startTime?: Date, endTime?: Date, fallback?: number): number => {
+    if (startTime && endTime) {
+      const total = endTime.getTime() - startTime.getTime();
+      if (total > 0) {
+        const pct = ((refTimeMs - startTime.getTime()) / total) * 100;
+        return Math.min(100, Math.max(0, Math.round(pct)));
+      }
+    }
+    return Math.min(100, Math.max(0, Math.round(fallback ?? 0)));
+  };
+
+  // Parse a backend "HH:MM" (24h city-local) string into a UTC-aligned Date on panchanga.date
+  const parseBackendHHMM = (hhmm?: string, afterDate?: Date): Date | undefined => {
+    if (!hhmm || !/^\d{1,2}:\d{2}/.test(hhmm)) return undefined;
+    const [hStr, mStr] = hhmm.split(':');
+    const h = parseInt(hStr, 10);
+    const m = parseInt(mStr, 10);
+    if (isNaN(h) || isNaN(m)) return undefined;
+    const baseUtc = Date.UTC(
+      panchanga.date.getFullYear(),
+      panchanga.date.getMonth(),
+      panchanga.date.getDate(),
+      h,
+      m,
+      0
+    ) - city.tz * 3600000;
+    let d = new Date(baseUtc);
+    // If transition time is before sunrise (e.g. 02:15 next morning), advance by 1 day
+    const anchor = afterDate || sunMoon.sunrise;
+    if (d.getTime() < anchor.getTime() - 2 * 3600000) {
+      d = new Date(d.getTime() + 86400000);
+    }
+    return d;
+  };
+
+  interface LimbDisplay {
+    activeName: string;
+    transitionLabel: string | null;
+    hasTransitioned: boolean;
+    endTime?: Date;
+    endLabel: string;
+    pct: number;
+  }
+
+  const resolveLimb = (
+    name1: string,
+    name2: string | undefined,
+    endHHMM1: string | undefined,
+    fallbackStart: Date | undefined,
+    fallbackEnd: Date | undefined,
+    fallbackPct: number | undefined,
+    defaultNextDurationHours: number,
+    name3?: string,
+    endHHMM2?: string
+  ): LimbDisplay => {
+    const end1 = parseBackendHHMM(endHHMM1) || fallbackEnd;
+    const start1 = fallbackStart;
+    const end2 = parseBackendHHMM(endHHMM2, end1);
+
+    // 3-limb Kshaya advancement: 1 -> 2 -> 3
+    if (isViewingToday && end1 && end2 && name2 && name3 && refTimeMs >= end2.getTime()) {
+      const estEnd3 = new Date(end2.getTime() + defaultNextDurationHours * 3600000);
+      return {
+        activeName: name3,
+        transitionLabel: `${name1} → ${name2} → ${name3} (${formatTime(end2)})`,
+        hasTransitioned: true,
+        endTime: estEnd3,
+        endLabel: `${ui.panchanga.started}: ${formatTime(end2)}`,
+        pct: computeLifePct(end2, estEnd3, 0),
+      };
+    }
+
+    // Standard 1 -> 2 advancement once element 1 has completed
+    if (isViewingToday && end1 && name2 && refTimeMs >= end1.getTime()) {
+      const nextEnd = end2 || new Date(end1.getTime() + defaultNextDurationHours * 3600000);
+      return {
+        activeName: name2,
+        transitionLabel: `${name1} → ${name2} (${formatTime(end1)})`,
+        hasTransitioned: true,
+        endTime: nextEnd,
+        endLabel: end2
+          ? `${ui.panchanga.ends}: ${formatTime(end2)}`
+          : `${ui.panchanga.started}: ${formatTime(end1)}`,
+        pct: computeLifePct(end1, nextEnd, 0),
+      };
+    }
+
+    // Element 1 is currently active
+    const pct = computeLifePct(start1, end1, fallbackPct);
+    const trans =
+      name2 && end1
+        ? name3 && end2
+          ? `${name1} → ${name2} (${formatTime(end1)}) → ${name3} (${formatTime(end2)})`
+          : `${name1} → ${name2} (${formatTime(end1)})`
+        : null;
+    return {
+      activeName: name1,
+      transitionLabel: trans,
+      hasTransitioned: false,
+      endTime: end1,
+      endLabel: `${ui.panchanga.ends}: ${formatTime(end1)}`,
+      pct,
+    };
+  };
+
+  const tithiLimb = resolveLimb(
+    backendDay?.tithi_1 || tithi.name,
+    backendDay?.tithi_2 || undefined,
+    backendDay?.tithi_1_end,
+    tithi.startTime,
+    tithi.endTime,
+    tithi.percentElapsed,
+    24,
+    backendDay?.tithi_3 || undefined,
+    backendDay?.tithi_2_end
+  );
+  const nakshatraLimb = resolveLimb(
+    backendDay?.nakshatra_1 || nakshatra.name,
+    backendDay?.nakshatra_2 || undefined,
+    backendDay?.nakshatra_1_end,
+    nakshatra.startTime,
+    nakshatra.endTime,
+    nakshatra.percentElapsed,
+    24
+  );
+  const yogaLimb = resolveLimb(
+    backendDay?.yoga_1 || yoga.name,
+    backendDay?.yoga_2 || undefined,
+    backendDay?.yoga_1_end,
+    yoga.startTime,
+    yoga.endTime,
+    yoga.percentElapsed,
+    24
+  );
+  const karanaLimb = resolveLimb(
+    backendDay?.karana_1 || karana.name,
+    backendDay?.karana_2 || undefined,
+    backendDay?.karana_1_end,
+    karana.startTime,
+    karana.endTime,
+    karana.percentElapsed,
+    12
+  );
+
+  const sunriseActual = parseBackendHHMM(backendDay?.sunrise) || sunMoon.sunrise;
+  const sunsetActual = parseBackendHHMM(backendDay?.sunset, sunriseActual) || sunMoon.sunset;
+  const displayMasa = backendDay?.masa || panchanga.lunarMonth;
+  const displayPaksha = backendDay?.paksha || tithi.paksha;
+  const displayVaara = backendDay?.vaara || vaara.name;
+  const displaySamvatsara = backendDay?.samvatsara || panchanga.years?.samvatsara || solar.samvatsara;
+
+  const vaaraEnd = new Date(sunriseActual.getTime() + 86400000);
+  const liveTraditionalTime = getTraditionalTime(now, sunriseActual, sunsetActual);
+  const activeNakPada = (() => {
+    const refInstant = isViewingToday ? now : (mode === 'udaya' ? sunriseActual : panchanga.date);
+    const { moonLon } = getSunMoonSidereal(refInstant, ayanamshaMode);
+    const span = 360.0 / 27.0;
+    const nIdx = Math.floor(moonLon / span) % 27;
+    const degInNak = Math.max(0, moonLon - nIdx * span);
+    return Math.min(4, Math.floor(degInNak / (span / 4.0)) + 1);
+  })();
+  const vaaraPct = computeLifePct(sunriseActual, vaaraEnd, 0);
+  const nakSpanDeg = 360 / 27;
+  const suryaNakDeg = ((panchanga.suryaNakshatra?.pada ?? 1) - 1) * (nakSpanDeg / 4) + (panchanga.suryaNakshatra?.degreeInPada ?? 0);
+  const suryaNakPct = Math.min(100, Math.max(0, Math.round((suryaNakDeg / nakSpanDeg) * 100)));
+  const lagnaPct = Math.min(100, Math.max(0, Math.round(((panchanga.lagna?.degreeInRashi ?? 0) / 30) * 100)));
+  const daySpanPct = computeLifePct(sunriseActual, sunsetActual, 0);
 
   // Sync bookmark status
   useEffect(() => {
@@ -98,7 +303,7 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
     }
 
     // Build rich bookmark details
-    const formattedDate = `${formatDateDDMMYYYY(panchanga.date)} (${panchanga.date.toLocaleDateString('en-US', { weekday: 'long' })})`;
+    const formattedDate = `${formatDateFull(panchanga.date)} (${panchanga.date.toLocaleDateString('en-US', { weekday: 'long' })})`;
 
     const festNames = festivals && festivals.length > 0 ? festivals.map((f) => f.name) : [];
 
@@ -164,10 +369,6 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
     }
   };
 
-  const formatTime = (d?: Date | null) => {
-    return formatCityTime(d, city.tz, true);
-  };
-
   const handleDownloadPDF = async (customOpts?: Partial<ExportPanchangaPdfOptions>) => {
     try {
       setIsExporting(true);
@@ -225,18 +426,27 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
             </div>
 
             <h2 className="font-heading text-xl sm:text-2xl font-bold text-amber-100 flex flex-wrap items-center gap-2">
-              <span>{panchanga.lunarMonth} {tithi.paksha} {tithi.name}</span>
-              <span className="text-sm font-normal text-slate-400">({solar.sauraMasa}, Day {solar.dayOfMonth} • <span className="font-mono text-amber-300 font-semibold">{formatDateDDMMYYYY(panchanga.date)}</span>)</span>
+              {panchanga.calendarSystem === 'saura' ? (
+                <>
+                  <span>{solar.sauraMasa} — Day {solar.dayOfMonth}</span>
+                  <span className="text-sm font-normal text-slate-400">(Saura Solar Calendar • <span className="text-amber-300 font-semibold">{formatDateFull(panchanga.date)}</span>)</span>
+                </>
+              ) : (
+                <>
+                  <span>{displayMasa} {displayPaksha} {tithiLimb.activeName}</span>
+                  <span className="text-sm font-normal text-slate-400">({solar.sauraMasa}, Day {solar.dayOfMonth} • <span className="text-amber-300 font-semibold">{formatDateFull(panchanga.date)}</span>)</span>
+                </>
+              )}
             </h2>
 
             {/* Display All Three Epoch Years: Shaka, Vikram, Kali & Selected Samvatsara */}
             <div className="text-xs text-slate-400 mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 bg-slate-950/40 px-3 py-1.5 rounded-lg border border-slate-800/80">
               <span>
-                Śaka Year: <strong className="text-amber-200">{panchanga.years?.shaka ?? solar.shakaYear}</strong>
+                {ui.panchanga.shakaYear}: <strong className="text-amber-200">{backendDay?.shaka_year ?? panchanga.years?.shaka ?? solar.shakaYear}</strong>
               </span>
               <span>•</span>
               <span>
-                Vikrama Saṃvat: <strong className="text-amber-200">{panchanga.years?.vikram ?? solar.vikramaSamvat}</strong>
+                {ui.panchanga.vikramYear}: <strong className="text-amber-200">{backendDay?.vikrama_year ?? panchanga.years?.vikram ?? solar.vikramaSamvat}</strong>
                 {panchanga.calendarSystem === 'vikram_kartak' && (
                   <span className="text-[11px] text-slate-400 ml-1">(Kārtakadi: {panchanga.years?.vikramKartak})</span>
                 )}
@@ -266,10 +476,10 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
                 <div>
                   <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Traditional Vedic Time</div>
                   <div className="font-mono text-base font-bold text-amber-200">
-                    {traditionalTime.ghadiString}
+                    {liveTraditionalTime.ghadiString}
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    Prahara {traditionalTime.prahara} of 4 ({traditionalTime.isDay ? 'Dina' : 'Rātri'}) • {traditionalTime.dinamanaGhadis}g Day
+                    Prahara {liveTraditionalTime.prahara} of 4 ({liveTraditionalTime.isDay ? 'Dina' : 'Ratri'}) • {liveTraditionalTime.dinamanaGhadis}g Day
                   </div>
                 </div>
               </div>
@@ -379,7 +589,7 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
                   {panchanga.lunarMonth} {tithi.name} ({tithi.paksha} Pakṣa)
                 </div>
                 <div className="text-[11px] text-amber-300/80 font-mono mt-0.5">
-                  {panchanga.date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'short', day: 'numeric' })} • {city.name}
+                  {formatDateFull(panchanga.date)} ({panchanga.date.toLocaleDateString('en-US', { weekday: 'long' })}) • {city.name}
                 </div>
               </div>
 
@@ -617,7 +827,7 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
             <Flame className="w-4 h-4 text-orange-400" />
-            <span>Festivals & Dharmaśāstra Observances</span>
+            <span>{ui.panchanga.festivalsHeader}</span>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {festivals.map((fest) => (
@@ -642,7 +852,7 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
                       </span>
                     </div>
                     <span className="text-[11px] font-mono text-amber-300 font-semibold bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded">
-                      {formatDateDDMMYYYY(panchanga.date)}
+                      {formatDateFull(panchanga.date)}
                     </span>
                   </div>
                   <p className="text-xs text-slate-300">{fest.description}</p>
@@ -693,12 +903,12 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
         </div>
       )}
 
-      {/* 3. The Five Core Limbs (Pañca-Aṅga) */}
+      {/* 3. The Five Core Limbs */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-amber-400">
-          <span>Five Limbs of the Day (Pañcāṅga)</span>
+          <span>{ui.panchanga.fiveLimbs}</span>
           <span className="text-slate-400 font-normal lowercase">
-            {mode === 'udaya' ? 'calculated at sunrise' : 'real-time current'}
+            {backendDay ? 'Swiss Ephemeris • live transitions' : (mode === 'udaya' ? 'calculated at sunrise' : 'real-time current')}
           </span>
         </div>
 
@@ -707,41 +917,55 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span className="font-semibold uppercase tracking-wider">1. Tithi (Lunar Day)</span>
+                <span className="font-semibold uppercase tracking-wider">{ui.panchanga.tithi}</span>
                 <span className="text-[11px] bg-slate-800 px-1.5 py-0.5 rounded text-amber-300">
-                  {tithi.paksha} {tithi.tithiInPaksha}
+                  {displayPaksha} {tithi.tithiInPaksha}
                 </span>
               </div>
-              <div className="font-heading text-lg font-bold text-slate-100 mt-1 flex items-center gap-1.5">
-                <span>{tithi.name}</span>
-                {tithi.isVriddhi && (
+              <div className="font-heading text-lg font-bold text-slate-100 mt-1 flex flex-wrap items-center gap-1.5">
+                <span>{tithiLimb.activeName}</span>
+                {tithiLimb.hasTransitioned && (
                   <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">
-                    Vṛddhi
+                    {ui.panchanga.activeNow}
+                  </span>
+                )}
+                {(backendDay?.is_vriddhi || tithi.isVriddhi) && (
+                  <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">
+                    {ui.panchanga.vriddhi}
                   </span>
                 )}
               </div>
-              {tithi.isKshaya && (
-                <div className="text-[10px] text-rose-300 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30 mt-1">
-                  Kṣaya: {tithi.kshayaTithiName}
+              {tithiLimb.transitionLabel && (
+                <div className={`text-[10px] px-1.5 py-0.5 rounded border mt-1.5 ${
+                  tithiLimb.hasTransitioned
+                    ? 'text-emerald-200 bg-emerald-500/10 border-emerald-500/30'
+                    : 'text-amber-200/90 bg-amber-500/10 border-amber-500/25'
+                }`}>
+                  {tithiLimb.transitionLabel}
                 </div>
               )}
-              <div className="text-xs text-slate-400 mt-1">
-                Deity: <strong className="text-slate-200">{tithi.deity}</strong>
+              {(backendDay?.is_kshaya || tithi.isKshaya) && (
+                <div className="text-[10px] text-rose-300 bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/30 mt-1">
+                  {ui.panchanga.kshaya}: {backendDay?.tithi_2 || tithi.kshayaTithiName}
+                </div>
+              )}
+              <div className="text-xs text-slate-400 mt-1.5">
+                {ui.panchanga.deity}: <strong className="text-slate-200">{tithi.deity}</strong>
               </div>
               <div className="text-xs text-slate-400">
-                Nature: <span className="text-amber-300">{tithi.nature}</span>
+                {ui.panchanga.nature}: <span className="text-amber-300">{tithi.nature}</span>
               </div>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-800/80">
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Ends:</span>
-                <span className="text-slate-200 font-mono font-medium">{formatTime(tithi.endTime)}</span>
+                <span className="text-slate-300 font-mono font-medium">{tithiLimb.endLabel}</span>
+                <span className="text-amber-300 font-mono font-semibold">{tithiLimb.pct}%</span>
               </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden" title={`${tithiLimb.pct}% elapsed`}>
                 <div 
-                  className="bg-amber-500 h-full rounded-full transition-all"
-                  style={{ width: `${tithi.percentElapsed || 50}%` }}
+                  className="bg-amber-500 h-full rounded-full transition-all duration-300"
+                  style={{ width: `${tithiLimb.pct}%` }}
                 />
               </div>
             </div>
@@ -751,19 +975,33 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span className="font-semibold uppercase tracking-wider">2. Nakṣatra (Star)</span>
+                <span className="font-semibold uppercase tracking-wider">{ui.panchanga.nakshatra}</span>
                 <span className="text-[11px] bg-slate-800 px-1.5 py-0.5 rounded text-amber-300">
-                  Pāda {nakshatra.pada}
+                  {ui.panchanga.pada} {activeNakPada}
                 </span>
               </div>
-              <div className="font-heading text-lg font-bold text-slate-100 mt-1">
-                {nakshatra.name}
+              <div className="font-heading text-lg font-bold text-slate-100 mt-1 flex flex-wrap items-center gap-1.5">
+                <span>{nakshatraLimb.activeName}</span>
+                {nakshatraLimb.hasTransitioned && (
+                  <span className="text-[10px] bg-blue-500/20 text-blue-300 px-1.5 py-0.5 rounded border border-blue-500/30">
+                    {ui.panchanga.activeNow}
+                  </span>
+                )}
               </div>
-              <div className="text-xs text-slate-400 mt-1">
-                Lord: <strong className="text-slate-200">{nakshatra.lord}</strong>
+              {nakshatraLimb.transitionLabel && (
+                <div className={`text-[10px] px-1.5 py-0.5 rounded border mt-1.5 ${
+                  nakshatraLimb.hasTransitioned
+                    ? 'text-blue-200 bg-blue-500/15 border-blue-500/35'
+                    : 'text-slate-300 bg-slate-800/80 border-slate-700/70'
+                }`}>
+                  {nakshatraLimb.transitionLabel}
+                </div>
+              )}
+              <div className="text-xs text-slate-400 mt-1.5">
+                {ui.panchanga.lord}: <strong className="text-slate-200">{nakshatra.lord}</strong>
               </div>
               <div className="text-xs text-slate-400">
-                Deity: <span className="text-slate-200">{nakshatra.deity}</span>
+                {ui.panchanga.deity}: <span className="text-slate-200">{nakshatra.deity}</span>
               </div>
               <div className="text-[11px] text-slate-400 mt-1">
                 {nakshatra.gana} • {nakshatra.nadi} • {nakshatra.yoni}
@@ -772,13 +1010,13 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
 
             <div className="mt-4 pt-3 border-t border-slate-800/80">
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Ends:</span>
-                <span className="text-slate-200 font-mono font-medium">{formatTime(nakshatra.endTime)}</span>
+                <span className="text-slate-300 font-mono font-medium">{nakshatraLimb.endLabel}</span>
+                <span className="text-blue-300 font-mono font-semibold">{nakshatraLimb.pct}%</span>
               </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden" title={`${nakshatraLimb.pct}% elapsed`}>
                 <div 
-                  className="bg-blue-500 h-full rounded-full transition-all"
-                  style={{ width: `${nakshatra.percentElapsed || 50}%` }}
+                  className="bg-blue-500 h-full rounded-full transition-all duration-300"
+                  style={{ width: `${nakshatraLimb.pct}%` }}
                 />
               </div>
             </div>
@@ -788,32 +1026,46 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span className="font-semibold uppercase tracking-wider">3. Yoga (Lunisolar)</span>
+                <span className="font-semibold uppercase tracking-wider">{ui.panchanga.yoga}</span>
                 <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold uppercase ${
                   yoga.isAuspicious ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
                 }`}>
-                  {yoga.isAuspicious ? 'Śubha' : 'Aśubha'}
+                  {yoga.isAuspicious ? ui.panchanga.auspicious : ui.panchanga.inauspicious}
                 </span>
               </div>
-              <div className="font-heading text-lg font-bold text-slate-100 mt-1">
-                {yoga.name}
+              <div className="font-heading text-lg font-bold text-slate-100 mt-1 flex flex-wrap items-center gap-1.5">
+                <span>{yogaLimb.activeName}</span>
+                {yogaLimb.hasTransitioned && (
+                  <span className="text-[10px] bg-emerald-500/20 text-emerald-300 px-1.5 py-0.5 rounded border border-emerald-500/30">
+                    {ui.panchanga.activeNow}
+                  </span>
+                )}
               </div>
-              <div className="text-xs text-slate-400 mt-1">
-                Nature: <span className={yoga.isAuspicious ? 'text-emerald-300 font-medium' : 'text-rose-300 font-medium'}>
-                  {yoga.isAuspicious ? 'Auspicious' : 'Inauspicious'}
+              {yogaLimb.transitionLabel && (
+                <div className={`text-[10px] px-1.5 py-0.5 rounded border mt-1.5 ${
+                  yogaLimb.hasTransitioned
+                    ? 'text-emerald-200 bg-emerald-500/15 border-emerald-500/35'
+                    : 'text-slate-300 bg-slate-800/80 border-slate-700/70'
+                }`}>
+                  {yogaLimb.transitionLabel}
+                </div>
+              )}
+              <div className="text-xs text-slate-400 mt-1.5">
+                {ui.panchanga.nature}: <span className={yoga.isAuspicious ? 'text-emerald-300 font-medium' : 'text-rose-300 font-medium'}>
+                  {yoga.isAuspicious ? ui.panchanga.auspicious : ui.panchanga.inauspicious}
                 </span>
               </div>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-800/80">
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Ends:</span>
-                <span className="text-slate-200 font-mono font-medium">{formatTime(yoga.endTime)}</span>
+                <span className="text-slate-300 font-mono font-medium">{yogaLimb.endLabel}</span>
+                <span className="text-emerald-300 font-mono font-semibold">{yogaLimb.pct}%</span>
               </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden" title={`${yogaLimb.pct}% elapsed`}>
                 <div 
-                  className="bg-emerald-500 h-full rounded-full transition-all"
-                  style={{ width: `${yoga.percentElapsed || 50}%` }}
+                  className="bg-emerald-500 h-full rounded-full transition-all duration-300"
+                  style={{ width: `${yogaLimb.pct}%` }}
                 />
               </div>
             </div>
@@ -823,33 +1075,47 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span className="font-semibold uppercase tracking-wider">4. Karaṇa (Half Tithi)</span>
+                <span className="font-semibold uppercase tracking-wider">{ui.panchanga.karana}</span>
                 <span className="text-[11px] bg-slate-800 px-1.5 py-0.5 rounded text-amber-300">
                   {karana.isFixed ? 'Fixed' : 'Movable'}
                 </span>
               </div>
-              <div className="font-heading text-lg font-bold text-slate-100 mt-1 flex items-center gap-1.5">
-                <span>{karana.name}</span>
-                {karana.isBhadra && (
-                  <span className="text-[10px] bg-rose-500/20 text-rose-300 px-1 rounded border border-rose-500/40" title="Vishti is Bhadra (Inauspicious for auspicious commencements)">
-                    Bhadrā
+              <div className="font-heading text-lg font-bold text-slate-100 mt-1 flex flex-wrap items-center gap-1.5">
+                <span>{karanaLimb.activeName}</span>
+                {karanaLimb.hasTransitioned && (
+                  <span className="text-[10px] bg-purple-500/20 text-purple-300 px-1.5 py-0.5 rounded border border-purple-500/30">
+                    {ui.panchanga.activeNow}
+                  </span>
+                )}
+                {karana.isBhadra && !karanaLimb.hasTransitioned && (
+                  <span className="text-[10px] bg-rose-500/20 text-rose-300 px-1 rounded border border-rose-500/40">
+                    Bhadra
                   </span>
                 )}
               </div>
-              <div className="text-xs text-slate-400 mt-1">
-                Classification: <span className="text-slate-200">{karana.isFixed ? 'Sthira (Fixed)' : 'Cara (Movable)'}</span>
+              {karanaLimb.transitionLabel && (
+                <div className={`text-[10px] px-1.5 py-0.5 rounded border mt-1.5 ${
+                  karanaLimb.hasTransitioned
+                    ? 'text-purple-200 bg-purple-500/15 border-purple-500/35'
+                    : 'text-slate-300 bg-slate-800/80 border-slate-700/70'
+                }`}>
+                  {karanaLimb.transitionLabel}
+                </div>
+              )}
+              <div className="text-xs text-slate-400 mt-1.5">
+                Classification: <span className="text-slate-200">{karana.isFixed ? 'Sthira (Fixed)' : 'Chara (Movable)'}</span>
               </div>
             </div>
 
             <div className="mt-4 pt-3 border-t border-slate-800/80">
               <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                <span>Ends:</span>
-                <span className="text-slate-200 font-mono font-medium">{formatTime(karana.endTime)}</span>
+                <span className="text-slate-300 font-mono font-medium">{karanaLimb.endLabel}</span>
+                <span className="text-purple-300 font-mono font-semibold">{karanaLimb.pct}%</span>
               </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden" title={`${karanaLimb.pct}% elapsed`}>
                 <div 
-                  className="bg-purple-500 h-full rounded-full transition-all"
-                  style={{ width: `${karana.percentElapsed || 50}%` }}
+                  className="bg-purple-500 h-full rounded-full transition-all duration-300"
+                  style={{ width: `${karanaLimb.pct}%` }}
                 />
               </div>
             </div>
@@ -859,33 +1125,42 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between shadow-md">
             <div>
               <div className="flex items-center justify-between text-xs text-slate-400 mb-1">
-                <span className="font-semibold uppercase tracking-wider">5. Vāra (Weekday)</span>
+                <span className="font-semibold uppercase tracking-wider">{ui.panchanga.vaara}</span>
                 <span className="text-[11px] bg-slate-800 px-1.5 py-0.5 rounded text-amber-300">
                   Day {vaara.idx + 1}/7
                 </span>
               </div>
               <div className="font-heading text-lg font-bold text-slate-100 mt-1">
-                {vaara.name}
+                {displayVaara}
               </div>
               <div className="text-xs text-slate-400 mt-1">
-                Ruling Planet: <strong className="text-amber-300">{vaara.lord}</strong>
+                {ui.panchanga.lord}: <strong className="text-amber-300">{vaara.lord}</strong>
               </div>
               <div className="text-xs text-slate-400">
-                Presiding Lord: <span className="text-slate-200">{vaara.deity}</span>
+                {ui.panchanga.deity}: <span className="text-slate-200">{vaara.deity}</span>
               </div>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-800/80 text-xs text-slate-400">
-              Starts at Sunrise ({formatTime(sunMoon.sunrise)})
+            <div className="mt-4 pt-3 border-t border-slate-800/80">
+              <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>{ui.panchanga.sunrise}: <span className="text-slate-200 font-mono font-medium">{formatTime(sunriseActual)}</span></span>
+                <span className="text-orange-300 font-mono font-semibold">{vaaraPct}%</span>
+              </div>
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden" title={`${vaaraPct}% elapsed`}>
+                <div
+                  className="bg-orange-500 h-full rounded-full transition-all duration-300"
+                  style={{ width: `${vaaraPct}%` }}
+                />
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Surya Nakshatra & Lagna (Solar Constellation & Ascendant) */}
+      {/* Surya Nakshatra & Lagna */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-amber-400">
-          <span>Key Astrological Coordinates (Sūrya Nakṣatra & Lagna)</span>
+          <span>{ui.panchanga.keyCoordinates}</span>
           <span className="text-slate-400 font-normal lowercase">
             Vedic Zodiac Markers
           </span>
@@ -893,54 +1168,74 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {/* Surya Nakshatra */}
-          <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex items-center justify-between shadow-md">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-amber-400 mb-1">
-                <Sun className="w-4 h-4 text-amber-400" />
-                <span className="font-semibold uppercase tracking-wider">Sūrya Nakṣatra (Solar Constellation)</span>
+          <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between gap-3 shadow-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2 text-xs text-amber-400 mb-1">
+                  <Sun className="w-4 h-4 text-amber-400" />
+                  <span className="font-semibold uppercase tracking-wider">{ui.panchanga.suryaNakshatra}</span>
+                </div>
+                <div className="font-heading text-lg font-bold text-slate-100 mt-1">
+                  {panchanga.suryaNakshatra?.name || 'Ashwini'}
+                  <span className="text-xs font-normal text-amber-300 ml-2">
+                    ({ui.panchanga.pada} {panchanga.suryaNakshatra?.pada || 1})
+                  </span>
+                </div>
+                <div className="text-xs text-slate-400 mt-1 flex items-center gap-3">
+                  <span>{ui.panchanga.lord}: <strong className="text-slate-200">{panchanga.suryaNakshatra?.lord || 'Ketu'}</strong></span>
+                  <span>•</span>
+                  <span>{ui.panchanga.deity}: <span className="text-slate-300">{panchanga.suryaNakshatra?.deity || 'Ashvins'}</span></span>
+                </div>
               </div>
-              <div className="font-heading text-lg font-bold text-slate-100 mt-1">
-                {panchanga.suryaNakshatra?.name || 'Ashwini'}
-                <span className="text-xs font-normal text-amber-300 ml-2">
-                  (Pāda {panchanga.suryaNakshatra?.pada || 1})
+              <div className="text-right">
+                <span className="text-xs bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-lg font-mono">
+                  #{((panchanga.suryaNakshatra?.idx ?? 0) + 1)}/27
                 </span>
               </div>
-              <div className="text-xs text-slate-400 mt-1 flex items-center gap-3">
-                <span>Lord: <strong className="text-slate-200">{panchanga.suryaNakshatra?.lord || 'Ketu'}</strong></span>
-                <span>•</span>
-                <span>Deity: <span className="text-slate-300">{panchanga.suryaNakshatra?.deity || 'Ashvins'}</span></span>
-              </div>
             </div>
-            <div className="text-right">
-              <span className="text-xs bg-amber-500/10 text-amber-300 border border-amber-500/30 px-2.5 py-1 rounded-lg font-mono">
-                Nak #{((panchanga.suryaNakshatra?.idx ?? 0) + 1)}/27
-              </span>
+            <div>
+              <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>{ui.panchanga.suryaNakshatra}</span>
+                <span className="text-amber-300 font-mono font-semibold">{suryaNakPct}%</span>
+              </div>
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden">
+                <div className="bg-amber-400 h-full rounded-full transition-all duration-300" style={{ width: `${suryaNakPct}%` }} />
+              </div>
             </div>
           </div>
 
           {/* Lagna (Ascendant) */}
-          <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex items-center justify-between shadow-md">
-            <div>
-              <div className="flex items-center gap-2 text-xs text-amber-400 mb-1">
-                <Compass className="w-4 h-4 text-amber-400" />
-                <span className="font-semibold uppercase tracking-wider">Lagna (Udaya Lagna / Ascendant)</span>
+          <div className="bg-slate-900/80 border border-slate-800 hover:border-amber-500/40 rounded-xl p-4 transition-colors flex flex-col justify-between gap-3 shadow-md">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2 text-xs text-amber-400 mb-1">
+                  <Compass className="w-4 h-4 text-amber-400" />
+                  <span className="font-semibold uppercase tracking-wider">{ui.panchanga.lagna}</span>
+                </div>
+                <div className="font-heading text-lg font-bold text-slate-100 mt-1">
+                  {panchanga.lagna?.rashi || 'Mesha'}
+                  <span className="text-xs font-mono font-normal text-amber-300 ml-2">
+                    {panchanga.lagna?.formattedDegree || '0° 00\''}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-400 mt-1 flex items-center gap-3">
+                  <span>{ui.panchanga.lord}: <strong className="text-slate-200">{panchanga.lagna?.lord || 'Mangala'}</strong></span>
+                </div>
               </div>
-              <div className="font-heading text-lg font-bold text-slate-100 mt-1">
-                {panchanga.lagna?.rashi || 'Mesha'}
-                <span className="text-xs font-mono font-normal text-amber-300 ml-2">
-                  {panchanga.lagna?.formattedDegree || '0° 00\''}
+              <div className="text-right">
+                <span className="text-xs bg-blue-500/10 text-blue-300 border border-blue-500/30 px-2.5 py-1 rounded-lg font-semibold">
+                  #{((panchanga.lagna?.rashiIdx ?? 0) + 1)}/12
                 </span>
               </div>
-              <div className="text-xs text-slate-400 mt-1 flex items-center gap-3">
-                <span>Lagna Lord: <strong className="text-slate-200">{panchanga.lagna?.lord || 'Mangala'}</strong></span>
-                <span>•</span>
-                <span>Observation: <span className="text-slate-300">{mode === 'udaya' ? 'Sunrise Lagna' : 'Current Lagna'}</span></span>
-              </div>
             </div>
-            <div className="text-right">
-              <span className="text-xs bg-blue-500/10 text-blue-300 border border-blue-500/30 px-2.5 py-1 rounded-lg font-semibold">
-                Rāśi #{((panchanga.lagna?.rashiIdx ?? 0) + 1)}/12
-              </span>
+            <div>
+              <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                <span>0°–30°</span>
+                <span className="text-blue-300 font-mono font-semibold">{lagnaPct}%</span>
+              </div>
+              <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden">
+                <div className="bg-sky-400 h-full rounded-full transition-all duration-300" style={{ width: `${lagnaPct}%` }} />
+              </div>
             </div>
           </div>
         </div>
@@ -953,29 +1248,38 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
             <div className="flex items-center gap-2">
               <Sun className="w-5 h-5 text-amber-400" />
-              <h3 className="font-heading font-semibold text-sm text-slate-200">Sūrya (Solar Horizon)</h3>
+              <h3 className="font-heading font-semibold text-sm text-slate-200">{ui.panchanga.suryaHorizon}</h3>
             </div>
             <span className="text-xs text-slate-400 font-mono">
-              Day Span: {Math.floor(sunMoon.dayLengthMinutes / 60)}h {Math.round(sunMoon.dayLengthMinutes % 60)}m
+              {Math.floor(sunMoon.dayLengthMinutes / 60)}h {Math.round(sunMoon.dayLengthMinutes % 60)}m
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Sunrise (Udaya)</div>
-              <div className="text-base font-bold text-amber-300 font-mono mt-0.5">{formatTime(sunMoon.sunrise)}</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.sunrise}</div>
+              <div className="text-base font-bold text-amber-300 font-mono mt-0.5">{formatTime(sunriseActual)}</div>
             </div>
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Madhyāhna (Noon)</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.noon}</div>
               <div className="text-base font-bold text-amber-300 font-mono mt-0.5">{formatTime(sunMoon.noon)}</div>
             </div>
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Sunset (Asta)</div>
-              <div className="text-base font-bold text-amber-300 font-mono mt-0.5">{formatTime(sunMoon.sunset)}</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.sunset}</div>
+              <div className="text-base font-bold text-amber-300 font-mono mt-0.5">{formatTime(sunsetActual)}</div>
             </div>
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Aruṇodaya</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.arunodaya}</div>
               <div className="text-base font-bold text-amber-300 font-mono mt-0.5">{formatTime(sunMoon.dawn)}</div>
+            </div>
+          </div>
+          <div className="mt-3 pt-2.5 border-t border-slate-800/80">
+            <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+              <span>{ui.panchanga.daylightProgress}</span>
+              <span className="text-amber-300 font-mono font-semibold">{daySpanPct}%</span>
+            </div>
+            <div className="w-full bg-slate-800/90 border border-slate-700/50 h-2 rounded-full overflow-hidden">
+              <div className="bg-gradient-to-r from-amber-500 to-orange-400 h-full rounded-full transition-all duration-300" style={{ width: `${daySpanPct}%` }} />
             </div>
           </div>
         </div>
@@ -985,28 +1289,28 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({ panchanga, languag
           <div className="flex items-center justify-between mb-3 pb-2 border-b border-slate-800">
             <div className="flex items-center gap-2">
               <Moon className="w-5 h-5 text-blue-400" />
-              <h3 className="font-heading font-semibold text-sm text-slate-200">Candra (Lunar Horizon)</h3>
+              <h3 className="font-heading font-semibold text-sm text-slate-200">{ui.panchanga.chandraHorizon}</h3>
             </div>
             <span className="text-xs text-slate-400 font-mono">
-              Illumination: <strong className="text-blue-300">{sunMoon.moonIlluminationPercent}%</strong>
+              <strong className="text-blue-300">{sunMoon.moonIlluminationPercent}%</strong>
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Moonrise</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.moonrise}</div>
               <div className="text-base font-bold text-blue-300 font-mono mt-0.5">{formatTime(sunMoon.moonrise)}</div>
             </div>
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Moonset</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.moonset}</div>
               <div className="text-base font-bold text-blue-300 font-mono mt-0.5">{formatTime(sunMoon.moonset)}</div>
             </div>
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Niśītha (Midnight)</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.midnight}</div>
               <div className="text-base font-bold text-blue-300 font-mono mt-0.5">{formatTime(sunMoon.midnight)}</div>
             </div>
             <div className="bg-slate-950/60 p-2.5 rounded-lg border border-slate-800/60">
-              <div className="text-slate-400 text-[10px] uppercase font-semibold">Moon Phase</div>
+              <div className="text-slate-400 text-[10px] uppercase font-semibold">{ui.panchanga.moonPhase}</div>
               <div className="text-xs font-semibold text-blue-200 truncate mt-1">{sunMoon.moonPhase}</div>
             </div>
           </div>

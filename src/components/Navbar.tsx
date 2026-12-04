@@ -16,9 +16,13 @@ import {
   Bookmark, 
   BookmarkCheck,
   Share2, 
-  Radio
+  Radio,
+  Settings,
+  RefreshCw
 } from 'lucide-react';
 import { getAllBookmarks, BOOKMARKS_UPDATED_EVENT } from '../engine/bookmarks';
+import { Language } from '../types/kalayantra';
+import { getUiStrings } from '../engine/i18n';
 
 export type AppTab = 
   | 'panchanga' 
@@ -26,28 +30,30 @@ export type AppTab =
   | 'muhurta' 
   | 'agnikarya'
   | 'kundali' 
-  | 'dasha' 
-  | 'gochara' 
   | 'ashtakoota' 
   | 'bodha' 
   | 'vidya' 
   | 'festivals' 
-  | 'mytithis'
-  | 'saved';
+  | 'mytithis';
 
 interface NavbarProps {
   activeTab: AppTab;
   onTabChange: (tab: AppTab) => void;
+  language?: Language;
   onOpenNotifications?: () => void;
+  onOpenSettings?: () => void;
   activeAlertsCount?: number;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ 
   activeTab, 
   onTabChange, 
+  language = 'en',
   onOpenNotifications,
+  onOpenSettings,
   activeAlertsCount = 0 
 }) => {
+  const ui = getUiStrings(language);
   const [savedCount, setSavedCount] = useState<number>(0);
 
   useEffect(() => {
@@ -64,54 +70,68 @@ export const Navbar: React.FC<NavbarProps> = ({
   }, []);
 
   const tabs: { id: AppTab; label: string; icon: React.ReactNode; badge?: string }[] = [
-    { id: 'panchanga', label: 'Panchanga', icon: <Sun className="w-4 h-4" /> },
-    { id: 'kaladarshana', label: 'Kaladarshana', icon: <Calendar className="w-4 h-4" />, badge: 'Calendar' },
-    { id: 'muhurta', label: 'Hora & Muhūrta', icon: <Clock className="w-4 h-4" /> },
-    { id: 'agnikarya', label: 'Agnikārya / Homa', icon: <Flame className="w-4 h-4 text-orange-400" />, badge: 'Tārābala' },
-    { id: 'kundali', label: 'Kundalī & Vargas', icon: <Compass className="w-4 h-4" /> },
-    { id: 'dasha', label: 'Vimshottari Daśā', icon: <Radio className="w-4 h-4" /> },
-    { id: 'gochara', label: 'Gocara (Transits)', icon: <Share2 className="w-4 h-4" /> },
-    { id: 'ashtakoota', label: 'Aṣṭakūṭa (Gun Milan)', icon: <HeartHandshake className="w-4 h-4" /> },
-    { id: 'bodha', label: 'KālaBodha & Medhā', icon: <Sparkles className="w-4 h-4" />, badge: 'AI/Reasoning' },
-    { id: 'vidya', label: 'KālaVidyā (Concepts)', icon: <BookOpen className="w-4 h-4" /> },
-    { id: 'festivals', label: 'Festivals & Vratas', icon: <Flame className="w-4 h-4" /> },
-    { id: 'mytithis', label: 'My Tithis', icon: <Bookmark className="w-4 h-4" /> },
-    { 
-      id: 'saved', 
-      label: 'Saved (संग्रह)', 
-      icon: <BookmarkCheck className="w-4 h-4 text-amber-400" />, 
-      badge: savedCount > 0 ? `${savedCount} Saved` : undefined 
-    },
+    { id: 'panchanga', label: ui.tabs.panchanga, icon: <Sun className="w-4 h-4" /> },
+    { id: 'kaladarshana', label: ui.tabs.kaladarshana, icon: <Calendar className="w-4 h-4" /> },
+    { id: 'muhurta', label: ui.tabs.muhurta, icon: <Clock className="w-4 h-4" /> },
+    { id: 'agnikarya', label: ui.tabs.agnikarya, icon: <Flame className="w-4 h-4 text-orange-400" /> },
+    { id: 'kundali', label: ui.tabs.kundali, icon: <Compass className="w-4 h-4" /> },
+    { id: 'ashtakoota', label: ui.tabs.ashtakoota, icon: <HeartHandshake className="w-4 h-4" /> },
+    { id: 'bodha', label: ui.tabs.bodha, icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'vidya', label: ui.tabs.vidya, icon: <BookOpen className="w-4 h-4" /> },
+    { id: 'festivals', label: ui.tabs.festivals, icon: <Flame className="w-4 h-4" /> },
+    { id: 'mytithis', label: ui.tabs.mytithis, icon: <Bookmark className="w-4 h-4" /> },
   ];
 
   return (
     <header className="bg-gradient-to-r from-amber-950/80 via-slate-900 to-amber-950/80 border-b border-amber-500/30">
       <div className="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-500 to-amber-700 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-amber-500/20 text-lg border border-amber-300">
-            य
-          </div>
+          <img
+            src="/kalayantra-icon.svg"
+            alt="Kalayantra Logo"
+            className="w-10 h-10 rounded-xl shadow-lg shadow-amber-500/20 border border-amber-400/40 shrink-0"
+          />
           <div>
             <div className="flex items-center gap-2">
               <h1 className="font-heading text-lg sm:text-xl font-bold tracking-wide text-amber-100">
-                Kālayantra <span className="font-indic text-amber-400 text-base font-normal">(कालयन्त्र)</span>
+                {ui.appName}
               </h1>
               <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30 uppercase tracking-widest font-semibold hidden md:inline">
-                Offline Vedic Engine
+                {ui.offlineBadge}
               </span>
             </div>
             <p className="text-xs text-slate-400 hidden sm:block">
-              Precise Panchanga, Dharmaśāstra Rules, Jyotiṣa Reasoning Graph & High-Precision Astronomy
+              {ui.tagline}
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 sm:gap-3">
+          <button
+            onClick={() => window.location.reload()}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 hover:border-amber-500/40 text-slate-200 hover:text-amber-200 text-xs font-semibold shadow-sm transition-all cursor-pointer"
+            title="Refresh Kalayantra"
+          >
+            <RefreshCw className="w-4 h-4 text-amber-400" />
+            <span className="hidden md:inline">Refresh</span>
+          </button>
+
+          {onOpenSettings && (
+            <button
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700 hover:border-amber-500/40 text-slate-200 hover:text-amber-200 text-xs font-semibold shadow-sm transition-all cursor-pointer"
+              title="Calendar & Festival List Settings"
+            >
+              <Settings className="w-4 h-4 text-amber-400" />
+              <span className="hidden sm:inline">{ui.settings}</span>
+            </button>
+          )}
+
           {onOpenNotifications && (
             <button
               onClick={onOpenNotifications}
               className="relative flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:text-amber-100 text-xs font-semibold shadow-sm transition-all cursor-pointer"
-              title="Muhūrta & Transit Alert Center"
+              title="Alert Center"
             >
               <span className="relative">
                 <Clock className="w-4 h-4 text-amber-400" />
@@ -122,7 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <span className="absolute -top-1.5 -right-1.5 w-2 h-2 rounded-full bg-emerald-400"></span>
                 )}
               </span>
-              <span className="hidden sm:inline">Alerts</span>
+              <span className="hidden sm:inline">{ui.alerts}</span>
               {activeAlertsCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-500/30 text-amber-200 text-[10px] font-bold">
                   {activeAlertsCount}
@@ -132,8 +152,8 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
 
           <div className="hidden lg:block text-right">
-            <div className="text-xs text-amber-300/80 font-indic font-medium">
-              ॥ कालचक्रं प्रवर्त्तते ॥
+            <div className="text-xs text-amber-300/80 font-medium">
+              {ui.motto}
             </div>
           </div>
         </div>

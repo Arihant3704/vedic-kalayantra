@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { calculateVimshottariTree } from '../engine/dasha';
 import { DashaNode, CityInfo, AyanamshaMode } from '../types/kalayantra';
-import { calculateGrahaSiderealPositions, formatDateDDMMYYYY } from '../engine/astronomy';
+import { calculateGrahaSiderealPositions, formatDateFull } from '../engine/astronomy';
+import { DatePickerField } from './DatePickerField';
 import { BUILTIN_CITIES } from '../engine/kosha';
 
 interface DashaViewProps {
@@ -72,7 +73,7 @@ export const DashaView: React.FC<DashaViewProps> = ({
   }, [dashaData.currentMahaDasha, dashaData.currentAntarDasha]);
 
   const formatDate = (d: Date) => {
-    return formatDateDDMMYYYY(d);
+    return formatDateFull(d);
   };
 
   const toggleMaha = (lord: string) => {
@@ -125,23 +126,18 @@ export const DashaView: React.FC<DashaViewProps> = ({
           </div>
 
           {/* Birth Date */}
-          <div className="flex items-center gap-1.5 bg-slate-950/80 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
-            <Calendar className="w-3.5 h-3.5 text-amber-400" />
-            <input
-              type="date"
-              value={birthDateTime.toISOString().split('T')[0]}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                const [y, m, d] = e.target.value.split('-').map(Number);
+          <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+            <DatePickerField
+              date={birthDateTime}
+              onChange={(val) => {
+                const [y, m, d] = val.split('-').map(Number);
                 const next = new Date(birthDateTime);
                 next.setFullYear(y, m - 1, d);
                 setBirthDateTime(next);
               }}
-              className="bg-transparent text-slate-200 focus:outline-none font-mono cursor-pointer"
+              title="Select Birth Date"
+              iconClassName="w-3.5 h-3.5 text-amber-400"
             />
-            <span className="text-[11px] text-amber-300 font-mono font-medium ml-1">
-              ({formatDateDDMMYYYY(birthDateTime)})
-            </span>
           </div>
 
           {/* Birth Time HH:MM:SS */}
@@ -230,18 +226,17 @@ export const DashaView: React.FC<DashaViewProps> = ({
             <Timer className="w-3.5 h-3.5 text-blue-400" />
             <span>Target:</span>
           </div>
-          <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-700 rounded-lg px-2 py-1 text-xs">
-            <input
-              type="date"
-              value={targetDateTime.toISOString().split('T')[0]}
-              onChange={(e) => {
-                if (!e.target.value) return;
-                const [y, m, d] = e.target.value.split('-').map(Number);
+          <div className="flex items-center bg-slate-950/80 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+            <DatePickerField
+              date={targetDateTime}
+              onChange={(val) => {
+                const [y, m, d] = val.split('-').map(Number);
                 const next = new Date(targetDateTime);
                 next.setFullYear(y, m - 1, d);
                 setTargetDateTime(next);
               }}
-              className="bg-transparent text-slate-200 focus:outline-none font-mono cursor-pointer"
+              title="Select Target Date"
+              showIcon={false}
             />
           </div>
           <div className="flex items-center gap-1 text-xs">
