@@ -185,7 +185,7 @@ function findRashiEntry(startMs: number, endMs: number, targetRashi: number, aya
 export function calculateSadeSatiTimeline(
   refDate: Date,
   natalMoonRashi: number,
-  ayanamshaMode: AyanamshaMode = 'lahiri'
+  ayanamshaMode: AyanamshaMode = 'raman'
 ): SadeSatiTimeline {
   const r12 = (natalMoonRashi + 11) % 12;
   const r1 = natalMoonRashi;

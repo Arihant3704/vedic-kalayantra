@@ -198,7 +198,7 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
               }`}
               title="Traditional Sunrise-anchored Panchanga (Udaya-vyāpinī)"
             >
-              Udaya (Sunrise)
+              {ui.controls.udaya}
             </button>
             <button
               onClick={() => onModeChange('current')}
@@ -209,7 +209,7 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
               }`}
               title="Real-time prevailing astronomical elements"
             >
-              Current
+              {ui.controls.current}
             </button>
           </div>
 
@@ -220,12 +220,14 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
               onChange={(e) => onAyanamshaChange(e.target.value as AyanamshaMode)}
               className="bg-transparent text-slate-200 focus:outline-none cursor-pointer"
             >
-              <option value="lahiri" className="bg-slate-900 text-slate-100">Lahiri (Chitra Paksha)</option>
-              <option value="krishnamurti" className="bg-slate-900 text-slate-100">Krishnamurti (KP)</option>
               <option value="raman" className="bg-slate-900 text-slate-100">B.V. Raman</option>
-              <option value="tropical" className="bg-slate-900 text-slate-100">Tropical (Sayana 0°)</option>
+              <option value="lahiri" className="bg-slate-900 text-slate-100">Lahiri (Chitra Paksha)</option>
+              <option value="krishnamurti" className="bg-slate-900 text-slate-100">KP Old (Krishnamurti)</option>
+              <option value="kp_new" className="bg-slate-900 text-slate-100">KP New (VP291)</option>
               <option value="true_citra" className="bg-slate-900 text-slate-100">True Chitra</option>
+              <option value="true_revati" className="bg-slate-900 text-slate-100">True Revati (ζ Piscium)</option>
               <option value="fagan_bradley" className="bg-slate-900 text-slate-100">Fagan-Bradley</option>
+              <option value="tropical" className="bg-slate-900 text-slate-100">Tropical (Sayana 0°)</option>
             </select>
           </div>
 
@@ -275,6 +277,7 @@ export const HeaderControls: React.FC<HeaderControlsProps> = ({
               <option value="en" className="bg-slate-900 text-slate-100">English</option>
               <option value="iast" className="bg-slate-900 text-slate-100">English (IAST)</option>
               <option value="devanagari" className="bg-slate-900 text-slate-100">Sanskrit (देवनागरी)</option>
+              <option value="kannada" className="bg-slate-900 text-slate-100">Kannada (ಕನ್ನಡ)</option>
             </select>
           </div>
         </div>

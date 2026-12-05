@@ -14,6 +14,7 @@ import { calculatePanchanga } from '../engine/panchanga';
 import { formatCityTime, formatDateFull, formatDateShort, getSunMoonSidereal } from '../engine/astronomy';
 import { NAKSHATRAS } from '../engine/kosha';
 import { BackendFestivalItem, fetchRangeFestivals, toDateKey } from '../engine/backendApi';
+import { getUiStrings, localizeAstroName } from '../engine/i18n';
 
 interface KaladarshanaViewProps {
   currentDate: Date;
@@ -35,11 +36,12 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
   city,
   ayanamsha,
   monthSystem = 'amavasyanta',
-  calendarSystem = 'vikram_samvat',
+  calendarSystem = 'shaka_samvat',
   language,
-  enabledLists = ['common_festivals', 'common_vratas', 'common_sankrantis', 'common_yogas'],
+  enabledLists = ['common_festivals', 'common_events', 'common_vratas', 'common_sankrantis', 'common_yogas'],
   onOpenSettings,
 }) => {
+  const ui = getUiStrings(language);
   // Anchor date for Hindu month determination
   const [anchorDate, setAnchorDate] = useState<Date>(currentDate);
   const [inspectedDay, setInspectedDay] = useState<Date | null>(currentDate);
@@ -357,10 +359,28 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
               const { dayNum, date, panchanga } = item;
               const isSelected = inspectedDay?.toDateString() === date.toDateString();
               const isToday = new Date().toDateString() === date.toDateString();
-              const pakshaAbbr = panchanga.tithi.paksha === 'Shukla' ? 'Śuk' : 'Kṛṣ';
+              const isKrishna = panchanga.tithi.paksha === 'Krishna';
+              const pakshaAbbr = language === 'devanagari'
+                ? (isKrishna ? 'कृ.' : 'शु.')
+                : language === 'kannada'
+                ? (isKrishna ? 'ಕೃ.' : 'ಶು.')
+                : isKrishna ? 'Kṛṣ' : 'Śuk';
               const gregDateFull = formatDateFull(date);
               const gregDateShort = formatDateShort(date);
               const dayFestivals = getFestivalsForDate(date, panchanga.festivals);
+
+              // Match Plasma widget Shukla (warm gold) / Krishna (cool slate-blue) color scheme
+              const cellBg = isKrishna
+                ? (isToday ? '#162836' : '#121b22')
+                : (isToday ? '#332c11' : '#201a05');
+              const cellBorder = isSelected
+                ? '#f59e0b'
+                : isToday
+                ? '#3daee9'
+                : isKrishna
+                ? '#2e3b46'
+                : '#c69b12';
+              const primaryTextColor = isKrishna ? '#9eb1c2' : '#ffe473';
 
               return (
                 <button
@@ -369,43 +389,58 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
                     setInspectedDay(date);
                     onSelectDate(date);
                   }}
-                  className={`min-h-[104px] p-2 rounded-xl text-left border flex flex-col justify-between transition-all cursor-pointer relative overflow-hidden group ${
-                    isSelected
-                      ? 'bg-amber-500/20 border-amber-500 shadow-md shadow-amber-500/20 ring-1 ring-amber-400'
-                      : isToday
-                      ? 'bg-slate-800/90 border-amber-500/50 hover:border-slate-500'
-                      : 'bg-slate-950/60 border-slate-800/80 hover:bg-slate-800/50 hover:border-slate-700'
+                  style={{
+                    backgroundColor: cellBg,
+                    borderColor: cellBorder,
+                    borderWidth: isSelected || isToday ? '2px' : '1px',
+                  }}
+                  className={`min-h-[104px] p-2 rounded-xl text-left border flex flex-col justify-between transition-all cursor-pointer relative overflow-hidden group hover:brightness-125 ${
+                    isSelected ? 'shadow-md shadow-amber-500/20 ring-1 ring-amber-400' : ''
                   }`}
                 >
                   {/* Top Bar: Saura Solar Day OR Lunar Paksha/Tithi & Gregorian Date */}
                   <div className="flex items-center justify-between w-full">
                     {calendarSystem === 'saura' ? (
-                      <span className="text-[11px] sm:text-xs font-bold text-amber-200 bg-amber-500/25 border border-amber-500/40 px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1">
-                        <span className="text-[10px] text-amber-300/90 font-medium">Day</span>
-                        <span className="font-extrabold text-amber-100">{dayNum}</span>
+                      <span
+                        className="text-[11px] sm:text-xs font-bold px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1 border"
+                        style={{
+                          color: primaryTextColor,
+                          borderColor: isKrishna ? '#2e3b46' : '#c69b1280',
+                          backgroundColor: isKrishna ? '#1c2b38' : '#3a2f0b',
+                        }}
+                      >
+                        <span className="text-[10px] opacity-80 font-medium">Day</span>
+                        <span className="font-extrabold">{dayNum}</span>
                       </span>
                     ) : (
-                      <span className="text-[11px] sm:text-xs font-bold text-amber-200 bg-amber-500/25 border border-amber-500/40 px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1">
-                        <span className="text-[10px] text-amber-300/90 font-medium">{pakshaAbbr}</span>
-                        <span className="font-extrabold text-amber-100">{panchanga.tithi.tithiInPaksha}</span>
+                      <span
+                        className="text-[11px] sm:text-xs font-bold px-1.5 py-0.5 rounded shadow-sm flex items-center gap-1 border"
+                        style={{
+                          color: primaryTextColor,
+                          borderColor: isKrishna ? '#2e3b46' : '#c69b1280',
+                          backgroundColor: isKrishna ? '#1c2b38' : '#3a2f0b',
+                        }}
+                      >
+                        <span className="text-[10px] opacity-80 font-medium">{pakshaAbbr}</span>
+                        <span className="font-extrabold">{panchanga.tithi.tithiInPaksha}</span>
                       </span>
                     )}
 
                     {/* Gregorian Date (e.g. 4 Dec) */}
                     <span className={`text-[10px] font-medium px-1 rounded ${
                       isToday 
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold' 
-                        : 'text-slate-400 group-hover:text-slate-300'
-                    }`} title={gregDateFull}>
+                        ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50 font-bold' 
+                        : 'opacity-75 group-hover:opacity-100'
+                    }`} style={!isToday ? { color: primaryTextColor } : undefined} title={gregDateFull}>
                       {gregDateShort}
                     </span>
                   </div>
 
-                  {/* Primary Centerpiece: Saura Day OR Lunar Tithi Name */}
+                  {/* Primary Centerpiece: Saura Day OR Lunar Tithi Name (with Kshaya/Vriddhi badge on Tithi) */}
                   <div className="my-0.5">
                     {calendarSystem === 'saura' ? (
                       <>
-                        <div className="text-xs sm:text-[13px] font-bold text-slate-100 group-hover:text-amber-200 transition-colors truncate">
+                        <div className="text-xs sm:text-[13px] font-bold transition-colors truncate" style={{ color: primaryTextColor }}>
                           {panchanga.solar.sauraMasa} {dayNum}
                         </div>
                         <div className="text-[10px] text-slate-400 truncate">
@@ -414,21 +449,23 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
                       </>
                     ) : (
                       <>
-                        <div className="text-xs sm:text-[13px] font-bold text-slate-100 group-hover:text-amber-200 transition-colors truncate">
-                          {panchanga.tithi.name}
-                        </div>
-                        <div className="text-[10px] text-slate-400 truncate flex items-center gap-1">
-                          <span>{panchanga.nakshatra.name}</span>
-                          {panchanga.tithi.isVriddhi && (
-                            <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1 rounded font-bold" title="Vriddhi Tithi">
-                              V
-                            </span>
-                          )}
+                        <div className="flex items-center gap-1 min-w-0">
+                          <span className="text-xs sm:text-[13px] font-bold transition-colors truncate" style={{ color: primaryTextColor }}>
+                            {localizeAstroName(panchanga.tithi.name, language)}
+                          </span>
                           {panchanga.tithi.isKshaya && (
-                            <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1 rounded font-bold" title="Kshaya Tithi">
+                            <span className="text-[9px] bg-rose-500/25 text-rose-300 border border-rose-500/40 px-1 rounded font-bold shrink-0" title={ui.panchanga.kshaya}>
                               K
                             </span>
                           )}
+                          {panchanga.tithi.isVriddhi && (
+                            <span className="text-[9px] bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 px-1 rounded font-bold shrink-0" title={ui.panchanga.vriddhi}>
+                              V
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate">
+                          {localizeAstroName(panchanga.nakshatra.name, language)}
                         </div>
                       </>
                     )}
@@ -516,7 +553,7 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
                 </div>
                 ) : (
                 <div className="text-xs text-slate-400 bg-slate-950/40 p-3 rounded-xl border border-slate-800">
-                  No major scriptural fast or observance on {formatDateFull(inspectedPanchanga.date)}.
+                  {ui.panchanga.noMajorFast}
                 </div>
                 );
               })()}
@@ -532,28 +569,28 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
                   return (
                     <div className="py-1.5 border-b border-slate-800/60 space-y-1">
                       <div className="flex justify-between gap-2">
-                        <span className="text-slate-400">Tithi:</span>
+                        <span className="text-slate-400">{ui.panchanga.tithi}:</span>
                         <span className="text-slate-100 font-semibold text-right">
-                          {t.paksha} {tithiDisplay}
+                          {localizeAstroName(t.paksha, language)} {localizeAstroName(tithiDisplay, language)}
                           {t.isKshaya && (
                             <span className="ml-1.5 text-[9px] bg-rose-500/20 text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded uppercase">
-                              Kshaya
+                              {ui.panchanga.kshaya}
                             </span>
                           )}
                           {t.isVriddhi && (
                             <span className="ml-1.5 text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 px-1.5 py-0.5 rounded uppercase">
-                              Vriddhi
+                              {ui.panchanga.vriddhi}
                             </span>
                           )}
                         </span>
                       </div>
                       <div className="flex justify-between text-[11px] text-slate-400">
-                        <span>{t.name} ends:</span>
+                        <span>{localizeAstroName(t.name, language)} {ui.panchanga.ends}:</span>
                         <span className="text-amber-300 font-mono">{formatCityTime(t.endTime, city.tz, false)}</span>
                       </div>
                       {t.isKshaya && kshayaShort && (
                         <div className="flex justify-between text-[11px] text-rose-300">
-                          <span>Kshaya ({kshayaShort}) ends:</span>
+                          <span>{ui.panchanga.kshaya} ({localizeAstroName(kshayaShort, language)}) {ui.panchanga.ends}:</span>
                           <span className="font-mono">{formatCityTime(t.kshayaEndTime, city.tz, false)}</span>
                         </div>
                       )}
@@ -574,15 +611,15 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
                     return (
                       <>
                         <div className="flex justify-between gap-2">
-                          <span className="text-slate-400">Nakshatra:</span>
+                          <span className="text-slate-400">{ui.panchanga.nakshatra}:</span>
                           <span className="text-slate-100 font-medium text-right">
                             {transitioned
-                              ? `${inspectedPanchanga.nakshatra.name} → ${liveNakName} (Pada ${livePada})`
-                              : `${liveNakName} (Pada ${livePada})`}
+                              ? `${localizeAstroName(inspectedPanchanga.nakshatra.name, language)} → ${localizeAstroName(liveNakName, language)} (${ui.panchanga.pada} ${livePada})`
+                              : `${localizeAstroName(liveNakName, language)} (${ui.panchanga.pada} ${livePada})`}
                           </span>
                         </div>
                         <div className="flex justify-between text-[11px] text-slate-400 mt-0.5">
-                          <span>{transitioned ? `${inspectedPanchanga.nakshatra.name} ended:` : 'Ends:'}</span>
+                          <span>{transitioned ? `${localizeAstroName(inspectedPanchanga.nakshatra.name, language)} ${ui.panchanga.ends}:` : `${ui.panchanga.ends}:`}</span>
                           <span className="text-blue-300 font-mono">{formatCityTime(inspectedPanchanga.nakshatra.endTime, city.tz, false)}</span>
                         </div>
                       </>
@@ -590,31 +627,31 @@ export const KaladarshanaView: React.FC<KaladarshanaViewProps> = ({
                   })()}
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-                  <span className="text-slate-400">Vaara (Weekday):</span>
-                  <span className="text-amber-200 font-medium">{inspectedPanchanga.vaara.name} ({inspectedPanchanga.vaara.lord})</span>
+                  <span className="text-slate-400">{ui.panchanga.vaara}:</span>
+                  <span className="text-amber-200 font-medium">{localizeAstroName(inspectedPanchanga.vaara.name, language)} ({localizeAstroName(inspectedPanchanga.vaara.lord, language)})</span>
                 </div>
                 <div className="py-1.5 border-b border-slate-800/60">
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-400">Yoga:</span>
-                    <span className="text-slate-100 font-medium">{inspectedPanchanga.yoga.name}</span>
+                    <span className="text-slate-400">{ui.panchanga.yoga}:</span>
+                    <span className="text-slate-100 font-medium">{localizeAstroName(inspectedPanchanga.yoga.name, language)}</span>
                   </div>
                   <div className="flex justify-between text-[11px] text-slate-400 mt-0.5">
-                    <span>Ends:</span>
+                    <span>{ui.panchanga.ends}:</span>
                     <span className="text-emerald-300 font-mono">{formatCityTime(inspectedPanchanga.yoga.endTime, city.tz, false)}</span>
                   </div>
                 </div>
                 <div className="py-1.5 border-b border-slate-800/60">
                   <div className="flex justify-between gap-2">
-                    <span className="text-slate-400">Karana:</span>
-                    <span className="text-slate-100 font-medium">{inspectedPanchanga.karana.name}</span>
+                    <span className="text-slate-400">{ui.panchanga.karana}:</span>
+                    <span className="text-slate-100 font-medium">{localizeAstroName(inspectedPanchanga.karana.name, language)}</span>
                   </div>
                   <div className="flex justify-between text-[11px] text-slate-400 mt-0.5">
-                    <span>Ends:</span>
+                    <span>{ui.panchanga.ends}:</span>
                     <span className="text-purple-300 font-mono">{formatCityTime(inspectedPanchanga.karana.endTime, city.tz, false)}</span>
                   </div>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-slate-800/60">
-                  <span className="text-slate-400">Sunrise / Sunset:</span>
+                  <span className="text-slate-400">{ui.panchanga.sunrise} / {ui.panchanga.sunset}:</span>
                   <span className="text-slate-100 font-mono">
                     {formatCityTime(inspectedPanchanga.sunMoon.sunrise, city.tz, false)} / {formatCityTime(inspectedPanchanga.sunMoon.sunset, city.tz, false)}
                   </span>

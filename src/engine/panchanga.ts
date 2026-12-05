@@ -104,7 +104,7 @@ export function calculatePanchanga(
   date: Date,
   city: CityInfo,
   mode: PanchangaMode = 'udaya',
-  ayanamshaMode: AyanamshaMode = 'lahiri',
+  ayanamshaMode: AyanamshaMode = 'raman',
   monthSystem: MonthSystem = 'amavasyanta',
   calendarSystem: CalendarSystem = 'vikram_samvat'
 ): PanchangaDay {

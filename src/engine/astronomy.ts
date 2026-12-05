@@ -14,7 +14,7 @@ export function getJulianDay(date: Date): number {
 /**
  * Accurate Sidereal Ayanamsha in degrees
  */
-export function getAyanamsha(jdOrDaysSinceJ2000: number, mode: AyanamshaMode = 'lahiri'): number {
+export function getAyanamsha(jdOrDaysSinceJ2000: number, mode: AyanamshaMode = 'raman'): number {
   if (mode === 'tropical') {
     return 0.0;
   }
@@ -25,13 +25,17 @@ export function getAyanamsha(jdOrDaysSinceJ2000: number, mode: AyanamshaMode = '
 
   switch (mode) {
     case 'krishnamurti':
-      return lahiriBase - 0.096944; // KP is ~5' 49" behind Lahiri
+      return lahiriBase - 0.096852; // KP Old (SIDM_KRISHNAMURTI, ~5' 49" behind Lahiri)
+    case 'kp_new':
+      return lahiriBase - 0.076729; // KP New (SIDM_KRISHNAMURTI_VP291 / Senthilathiban)
     case 'raman':
       return 22.463889 + 1.3969713 * t; // B.V. Raman ayanamsha
     case 'fagan_bradley':
       return lahiriBase + 0.9000;
     case 'true_citra':
       return lahiriBase + 0.0125;
+    case 'true_revati':
+      return 20.048500 + 1.3969713 * t + 0.0003086 * t * t; // True Revati (zeta Piscium, SIDM_TRUE_REVATI)
     case 'lahiri':
     default:
       return lahiriBase;
@@ -145,7 +149,7 @@ export function formatDateDDMMYYYY(d: Date): string {
  */
 export function getSunMoonSidereal(
   date: Date,
-  ayanamshaMode: AyanamshaMode = 'lahiri'
+  ayanamshaMode: AyanamshaMode = 'raman'
 ): { ayanamsha: number; sunLon: number; moonLon: number } {
   const time = Astronomy.MakeTime(date);
   const ayanamsha = getAyanamsha(time.ut, ayanamshaMode);
@@ -355,7 +359,7 @@ export function getTraditionalTime(currentTime: Date, sunrise: Date, sunset: Dat
 export function calculateGrahaSiderealPositions(
   date: Date,
   city: CityInfo,
-  ayanamshaMode: AyanamshaMode = 'lahiri'
+  ayanamshaMode: AyanamshaMode = 'raman'
 ) {
   const time = Astronomy.MakeTime(date);
   const jd = time.ut;
