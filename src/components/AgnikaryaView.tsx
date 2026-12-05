@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { Flame, Calendar, CheckCircle2, XCircle, AlertTriangle, Sparkles, Table } from 'lucide-react';
-import { AyanamshaMode, CityInfo } from '../types/kalayantra';
+import { AyanamshaMode, CityInfo, Language } from '../types/kalayantra';
 import { DEFAULT_CITY, NAKSHATRAS, RASHIS, VAARAS } from '../engine/kosha';
+import { pickLang, tr } from '../engine/i18n';
 import {
   AGNIVASA_FORMULA_DESC,
   AGNIVASA_SHLOKA,
@@ -15,6 +16,7 @@ interface AgnikaryaViewProps {
   currentDate?: Date;
   city?: CityInfo;
   ayanamsha?: AyanamshaMode;
+  language?: Language;
 }
 
 // Classical Rashi -> Nakshatra mapping (each 30° Rashi spans 2.25 Nakshatras = 3 possible Nakshatras)
@@ -36,8 +38,10 @@ const RASHI_NAKSHATRAS: number[][] = [
 export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
   currentDate = new Date(),
   city = DEFAULT_CITY,
-  ayanamsha = 'lahiri',
+  ayanamsha = 'raman',
+  language = 'en',
 }) => {
+  const t = (s: string) => tr(s, language);
   const [janmaRashi, setJanmaRashi] = useState<number>(0);
   const [janmaNakshatra, setJanmaNakshatra] = useState<number>(0);
   const [scanDays, setScanDays] = useState<number>(15);
@@ -71,14 +75,14 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
         <div className="flex items-center gap-2 mb-2">
           <span className="text-xs bg-amber-500/20 text-amber-300 font-semibold px-2.5 py-0.5 rounded-full border border-amber-500/40 flex items-center gap-1.5">
             <Flame className="w-3.5 h-3.5 text-orange-400" />
-            Yagna · Homa · Agnikārya Muhūrta
+            {t('Agnikarya / Homa Muhurta')}
           </span>
           <span className="text-xs text-slate-400">
-            Tārābala Chakra · Chandrabala · Agnivāsa ({city.name})
+            {t('Tarabala Chakra')} · {t('Chandrabala')} · {t('Agnivasa')} ({city.name})
           </span>
         </div>
         <h2 className="font-heading text-xl font-bold text-amber-100">
-          Agnikārya Muhūrta Selector & Reference Tables
+          {t('Yagna / Homa / Agnikarya Muhurta Selector')}
         </h2>
         <p className="text-xs text-slate-400 mt-1">
           Enter your Janma Rāśi and Janma Nakṣatra to find auspicious dates and time windows for Yagnas, Homas, and Vedic Agnikāryas.
@@ -88,7 +92,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
           <div>
             <label className="block text-[11px] uppercase tracking-wider text-amber-300/80 mb-1">
-              Janma Rāśi (Moon Sign)
+              {t('Janma Rashi')}
             </label>
             <select
               value={janmaRashi}
@@ -97,7 +101,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
             >
               {RASHIS.map((r, idx) => (
                 <option key={idx} value={idx}>
-                  {idx + 1}. {r.en} ({r.devanagari})
+                  {idx + 1}. {pickLang(r, language)}
                 </option>
               ))}
             </select>
@@ -105,7 +109,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
 
           <div>
             <label className="block text-[11px] uppercase tracking-wider text-amber-300/80 mb-1">
-              Janma Nakshatra (for {RASHIS[janmaRashi].en})
+              {t('Janma Nakshatra')} ({pickLang(RASHIS[janmaRashi], language)})
             </label>
             <select
               value={janmaNakshatra}
@@ -116,7 +120,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
                 const n = NAKSHATRAS[idx];
                 return (
                   <option key={idx} value={idx}>
-                    {idx + 1}. {n.en} ({n.devanagari})
+                    {idx + 1}. {pickLang(n, language)}
                   </option>
                 );
               })}
@@ -125,7 +129,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
 
           <div>
             <label className="block text-[11px] uppercase tracking-wider text-amber-300/80 mb-1">
-              Scan Horizon (Days)
+              {t('Scan Window')}
             </label>
             <select
               value={scanDays}
@@ -154,7 +158,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
             }`}
           >
             <Calendar className="w-3.5 h-3.5" />
-            Muhūrta Selector ({scanResult.suitableDays.length}/{scanResult.days.length})
+            {t('Suitable Days')} ({scanResult.suitableDays.length}/{scanResult.days.length})
           </button>
           <button
             onClick={() => setSubTab('tarabala')}
@@ -165,7 +169,7 @@ export const AgnikaryaView: React.FC<AgnikaryaViewProps> = ({
             }`}
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Tārābala Chakra (9×3)
+            {t('Tarabala Chakra')} (9×3)
           </button>
           <button
             onClick={() => setSubTab('agnivasa')}

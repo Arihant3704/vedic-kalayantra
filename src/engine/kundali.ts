@@ -260,7 +260,7 @@ export function calculateKundali(
   date: Date,
   city: CityInfo,
   chartId: DivisionalChartId = 'D1',
-  ayanamshaMode: AyanamshaMode = 'lahiri'
+  ayanamshaMode: AyanamshaMode = 'raman'
 ): KundaliChartData {
   const { ayanamsha, grahas: rawGrahasUntyped, outerPlanets: rawOuter, upagrahas: rawUpagrahas } = calculateGrahaSiderealPositions(date, city, ayanamshaMode);
   const rawGrahas = rawGrahasUntyped as Record<number, { lon: number; speed: number; isRetrograde: boolean }>;

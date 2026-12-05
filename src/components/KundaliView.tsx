@@ -17,12 +17,14 @@ import {
   ChartStyle, 
   CityInfo, 
   DivisionalChartId, 
-  KundaliChartData 
+  KundaliChartData,
+  Language
 } from '../types/kalayantra';
 import { calculateKundali } from '../engine/kundali';
 import { calculateShadbala, calculateBhavabala } from '../engine/shadbala';
 import { RASHIS, NAKSHATRAS, GHATAKA_CHAKRA, GRAHAS, NATURAL_FRIENDS } from '../engine/kosha';
 import { formatDateFull } from '../engine/astronomy';
+import { pickLang, tr } from '../engine/i18n';
 import { DatePickerField } from './DatePickerField';
 import { DashaView } from './DashaView';
 import { GocharaView } from './GocharaView';
@@ -31,6 +33,7 @@ interface KundaliViewProps {
   currentDate: Date;
   selectedCity: CityInfo;
   ayanamsha: AyanamshaMode;
+  language?: Language;
 }
 
 interface SavedProfile {
@@ -48,7 +51,9 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
   currentDate,
   selectedCity,
   ayanamsha,
+  language = 'en',
 }) => {
+  const t = (s: string) => tr(s, language);
   const [chartStyle, setChartStyle] = useState<ChartStyle>('north');
   const [selectedVarga, setSelectedVarga] = useState<DivisionalChartId>('D1');
   const [d1LagnaMode, setD1LagnaMode] = useState<'lagna' | 'chandra' | 'shukra' | 'surya'>('lagna');
@@ -259,7 +264,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
           }`}
         >
-          Kundali &amp; Vargas
+          {t('Kundali & Vargas')}
         </button>
         <button
           onClick={() => setSubSection('shadbala')}
@@ -269,7 +274,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
           }`}
         >
-          Shadbala &amp; Bhavabala
+          {t('Shadbala')} &amp; {t('Bhavabala')}
         </button>
         <button
           onClick={() => setSubSection('dasha')}
@@ -279,7 +284,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
           }`}
         >
-          Vimshottari Dasha
+          {t('Vimshottari Dasha')}
         </button>
         <button
           onClick={() => setSubSection('gochara')}
@@ -289,7 +294,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               : 'text-slate-300 hover:bg-slate-800 hover:text-amber-200'
           }`}
         >
-          Gochara (Transits)
+          {t('Gochara (Transits)')}
         </button>
       </div>
 
@@ -672,10 +677,10 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               className="bg-slate-800 border border-amber-500/40 rounded-lg px-2.5 py-1.5 text-xs text-amber-300 font-semibold focus:outline-none focus:border-amber-400 cursor-pointer"
               title="Reference Lagna for D1 Chart"
             >
-              <option value="lagna" className="bg-slate-900 text-slate-100">Lagna (Ascendant)</option>
-              <option value="chandra" className="bg-slate-900 text-slate-100">Chandra Lagna (Moon)</option>
-              <option value="shukra" className="bg-slate-900 text-slate-100">Shukra Lagna (Venus)</option>
-              <option value="surya" className="bg-slate-900 text-slate-100">Surya Lagna (Sun)</option>
+              <option value="lagna" className="bg-slate-900 text-slate-100">{t('Lagna')}</option>
+              <option value="chandra" className="bg-slate-900 text-slate-100">{t('Chandra Lagna')}</option>
+              <option value="shukra" className="bg-slate-900 text-slate-100">{t('Shukra Lagna')}</option>
+              <option value="surya" className="bg-slate-900 text-slate-100">{t('Surya Lagna')}</option>
             </select>
           )}
         </div>
@@ -690,7 +695,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            North Indian
+            {t('North Indian')}
           </button>
           <button
             onClick={() => setChartStyle('south')}
@@ -700,7 +705,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            South Indian
+            {t('South Indian')}
           </button>
           <button
             onClick={() => setChartStyle('east')}
@@ -710,7 +715,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            East Indian
+            {t('East Indian')}
           </button>
           <button
             onClick={() => setChartStyle('chakra')}
@@ -720,7 +725,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Rashi Chakra
+            {t('Rashi Chakra')}
           </button>
         </div>
 
@@ -731,7 +736,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
             className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
           >
             <Save className="w-3.5 h-3.5 text-amber-400" />
-            Save Kundalī
+            {t('Save')} {t('Kundali & Vargas')}
           </button>
 
           {savedProfiles.length > 0 && (
@@ -775,7 +780,7 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
               {chartData.chartTitle}{selectedVarga === 'D1' && d1LagnaMode !== 'lagna' ? ` (${effectiveLagnaLabel})` : ''}
             </span>
             <span className="text-slate-400">
-              {effectiveLagnaLabel}: <strong className="text-slate-200">{RASHIS[effectiveLagnaRashi].en}</strong>
+              {t(effectiveLagnaLabel)}: <strong className="text-slate-200">{pickLang(RASHIS[effectiveLagnaRashi], language)}</strong>
             </span>
           </div>
 
@@ -819,17 +824,17 @@ export const KundaliView: React.FC<KundaliViewProps> = ({
                 return (
                   <g key={house.bhava}>
                     <text x={house.x} y={house.y - 22} textAnchor="middle" className="text-[9.5px] fill-amber-400 font-bold">
-                      {rashiIdx + 1} {RASHIS[rashiIdx].en}
+                      {rashiIdx + 1} {pickLang(RASHIS[rashiIdx], language)}
                     </text>
                     {isFirst && (
                       <text x={house.x} y={house.y - 10} textAnchor="middle" className="text-[9px] font-bold fill-rose-400">
-                        [{effectiveLagnaLabel}]
+                        [{t(effectiveLagnaLabel)}]
                       </text>
                     )}
                     <text x={house.x} y={isFirst ? house.y + 4 : house.y - 6} textAnchor="middle" className="text-[9px] font-medium fill-slate-100">
                       {grahasHere.map((g, idx) => (
                         <tspan key={g.id} x={house.x} dy={idx === 0 ? '0' : '11'}>
-                          {g.glyph} {getGrahaFullName(g)}
+                          {g.glyph} {t(getGrahaFullName(g))}
                         </tspan>
                       ))}
                     </text>

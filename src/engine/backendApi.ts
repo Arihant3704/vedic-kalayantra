@@ -89,21 +89,30 @@ export interface BackendFestivalItem extends FestivalItem {
 
 export const DEFAULT_COMMON_LISTS = [
   'common_festivals',
+  'common_events',
   'common_vratas',
   'common_sankrantis',
   'common_yogas',
 ];
 
-const PREFS_STORAGE_KEY = 'kalayantra_enabled_festival_lists_v3';
+const PREFS_STORAGE_KEY = 'kalayantra_enabled_festival_lists_v4';
 
 const DEFAULT_AVAILABLE_LISTS: FestivalListMeta[] = [
   {
     id: 'common_festivals',
     name: 'Festivals',
     color: '#2ecc71',
-    description: 'Common Hindu festivals, Jayantis, Navaratri, Deepavali & Upakarmas.',
+    description: 'Major Hindu festivals, Jayantis, Navaratri & Deepavali.',
     editable: false,
-    count: 0,
+    count: 30,
+  },
+  {
+    id: 'common_events',
+    name: 'Events',
+    color: '#0ea5e9',
+    description: 'Traditional Vedic events & rituals: Upakarmas, Mahalaya Amavasya, Saraswati Avahana/Visarjana, Shami Pooja, Tulsi Vivah & Gowpooja.',
+    editable: false,
+    count: 14,
   },
   {
     id: 'common_vratas',
@@ -345,7 +354,8 @@ export async function fetchRangeFestivals(
   monthSystem: MonthSystem,
   calendarSystem: CalendarSystem,
   enabledLists: string[],
-  lang: Language = 'en'
+  lang: Language = 'en',
+  ayanamsa: string = 'raman'
 ): Promise<Record<string, BackendFestivalItem[]> | null> {
   const base = getBackendBaseUrl();
   const params = new URLSearchParams({
@@ -357,6 +367,7 @@ export async function fetchRangeFestivals(
     tz: String(city.tz),
     month_system: monthSystem,
     calendar_system: toBackendCalendarSystem(calendarSystem),
+    ayanamsa: ayanamsa === 'tropical' ? 'sayana' : ayanamsa,
     lang,
     lists: enabledLists.filter((x) => x !== 'private').join(','),
   });
@@ -388,7 +399,7 @@ export async function fetchBackendDay(
   calendarSystem: CalendarSystem,
   lang: Language,
   enabledLists: string[],
-  ayanamsa: string = 'lahiri'
+  ayanamsa: string = 'raman'
 ): Promise<BackendDayData | null> {
   const base = getBackendBaseUrl();
   const params = new URLSearchParams({

@@ -10,22 +10,27 @@ import {
   Flame,
   ShieldCheck
 } from 'lucide-react';
-import { PanchangaDay } from '../types/kalayantra';
+import { Language, PanchangaDay } from '../types/kalayantra';
 import { calculateHoras, calculateChoghadiyas, calculateMuhurtas } from '../engine/muhurta';
 import { formatCityTime } from '../engine/astronomy';
+import { getUiStrings, tr } from '../engine/i18n';
 
 interface HoraMuhurtaViewProps {
   panchanga: PanchangaDay;
   currentTime: Date;
+  language?: Language;
   onOpenNotificationCenter?: () => void;
 }
 
 export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({ 
   panchanga, 
   currentTime,
+  language = 'en',
   onOpenNotificationCenter 
 }) => {
   const { sunMoon, vaara, city } = panchanga;
+  const ui = getUiStrings(language);
+  const t = (s: string) => tr(s, language);
 
   const horas = useMemo(() => {
     return calculateHoras(currentTime, sunMoon, vaara.idx);
@@ -100,16 +105,16 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
             <Clock className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Current Horā Lord</div>
+            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">{t('Planetary Horas')}</div>
             <div className="font-heading text-lg font-bold text-amber-200">
-              {currentHora?.lord || 'Sun'} Horā
+              {t(currentHora?.lord || 'Sun')}
             </div>
             <div className="text-xs text-slate-400 font-mono">
-              {currentHora ? `${formatT(currentHora.startTime)} – ${formatT(currentHora.endTime)}` : 'Active'}
+              {currentHora ? `${formatT(currentHora.startTime)} – ${formatT(currentHora.endTime)}` : t('Active')}
             </div>
           </div>
           <span className="absolute top-2 right-2 text-[9px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider animate-pulse">
-            Active Now
+            {ui.panchanga.activeNow}
           </span>
         </div>
 
@@ -119,16 +124,16 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
             <Sparkles className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Current Choghaḍiyā</div>
+            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">{t('Choghadiya')}</div>
             <div className="font-heading text-lg font-bold text-blue-200">
-              {currentChoghadiya?.name || 'Amrit'} ({currentChoghadiya?.isAuspicious ? 'Śubha' : 'Aśubha'})
+              {t(currentChoghadiya?.name || 'Amrit')} ({currentChoghadiya?.isAuspicious ? ui.panchanga.auspicious : ui.panchanga.inauspicious})
             </div>
             <div className="text-xs text-slate-400 font-mono">
-              {currentChoghadiya ? `${formatT(currentChoghadiya.startTime)} – ${formatT(currentChoghadiya.endTime)}` : 'Active'}
+              {currentChoghadiya ? `${formatT(currentChoghadiya.startTime)} – ${formatT(currentChoghadiya.endTime)}` : t('Active')}
             </div>
           </div>
           <span className="absolute top-2 right-2 text-[9px] bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider animate-pulse">
-            Active Now
+            {ui.panchanga.activeNow}
           </span>
         </div>
 
@@ -138,9 +143,9 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
             <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
-            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Active Muhūrta</div>
+            <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">{t('Auspicious Muhurtas')}</div>
             <div className="font-heading text-lg font-bold text-purple-200 truncate max-w-[170px]">
-              {currentMuhurta?.name || 'Standard Period'}
+              {t(currentMuhurta?.name || 'Standard Period')}
             </div>
             <div className="text-xs text-slate-400 font-mono">
               {currentMuhurta ? `${formatT(currentMuhurta.startTime)} – ${formatT(currentMuhurta.endTime)}` : 'Normal period'}
@@ -153,7 +158,7 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
       <div className="space-y-3">
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-400">
           <ShieldCheck className="w-4 h-4 text-amber-400" />
-          <span>Classical Vedic Muhūrta Windows</span>
+          <span>{t('Auspicious Muhurtas')} / {t('Inauspicious Periods')}</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -172,7 +177,7 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
               >
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="font-heading font-bold text-sm text-slate-100">{m.name}</span>
+                    <span className="font-heading font-bold text-sm text-slate-100">{t(m.name)}</span>
                     <span className={`text-[10px] px-2 py-0.5 rounded font-semibold uppercase ${
                       isGood 
                         ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' 
@@ -180,7 +185,7 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
                         ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40' 
                         : 'bg-slate-800 text-slate-400 border border-slate-700'
                     }`}>
-                      {m.type}
+                      {isGood ? ui.panchanga.auspicious : isBad ? ui.panchanga.inauspicious : t(m.type)}
                     </span>
                   </div>
                   <div className="font-mono text-sm font-bold text-amber-200">
@@ -206,14 +211,14 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
       {/* 3. Choghadiyas (8 Day + 8 Night) */}
       <div className="space-y-4">
         <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wider text-amber-400">
-          <span>16 Choghaḍiyā Cycles (Day & Night)</span>
+          <span>{t('Choghadiya')}</span>
         </div>
 
         {/* Day Choghadiyas */}
         <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 shadow-xl">
           <div className="flex items-center gap-2 mb-3 pb-2 border-b border-slate-800 text-xs font-semibold text-slate-200">
             <Sun className="w-4 h-4 text-amber-400" />
-            <span>Day Choghaḍiyā (Dina: Sunrise to Sunset)</span>
+            <span>{t('Day Choghadiya')}</span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2">
@@ -224,7 +229,7 @@ export const HoraMuhurtaView: React.FC<HoraMuhurtaViewProps> = ({
                   c.isCurrent ? 'ring-2 ring-amber-400 bg-slate-950 shadow-md' : 'bg-slate-950/60'
                 } ${getChogColor(c.nature)}`}
               >
-                <div className="font-bold text-xs">{c.name}</div>
+                <div className="font-bold text-xs">{t(c.name)}</div>
                 <div className="text-[10px] font-mono opacity-80 mt-1">
                   {formatT(c.startTime)}
                 </div>

@@ -7,7 +7,8 @@ import {
   Calendar,
   RefreshCw,
 } from 'lucide-react';
-import { AyanamshaMode, CityInfo } from '../types/kalayantra';
+import { AyanamshaMode, CityInfo, Language } from '../types/kalayantra';
+import { tr } from '../engine/i18n';
 import { DEFAULT_CITY, MASAS, TITHI_NAMES } from '../engine/kosha';
 import { formatDateFull, getSunMoonSidereal } from '../engine/astronomy';
 import { getAmavasyantaMonthIndex, getTithiIndex } from '../engine/panchanga';
@@ -15,6 +16,7 @@ import {
   BackendObservance,
   deleteFestivalListItem,
   fetchFestivalListItems,
+  fetchFestivalListPrefs,
   saveFestivalListItem,
 } from '../engine/backendApi';
 
@@ -22,6 +24,7 @@ interface MyTithisViewProps {
   currentDate?: Date;
   city?: CityInfo;
   ayanamsha?: AyanamshaMode;
+  language?: Language;
 }
 
 const MONTHS = [
@@ -35,10 +38,10 @@ const TITHIS = [
   'Ekadashi', 'Dwadashi', 'Trayodashi', 'Chaturdashi', 'Purnima', 'Amavasya',
 ];
 
-const EDITABLE_LISTS = [
+const FALLBACK_EDITABLE_LISTS = [
   { id: 'custom', label: 'My Custom Tithis', color: '#e91e63' },
   { id: 'family', label: 'Family Functions', color: '#14b8a6' },
-] as const;
+];
 
 const MASA_ALIAS: Record<string, string> = {
   ashvina: 'ashwina',
@@ -109,12 +112,24 @@ function getUpcomingLunarDateMap(refDate: Date, city: CityInfo, ayanamsha: Ayana
 export const MyTithisView: React.FC<MyTithisViewProps> = ({
   currentDate = new Date(),
   city = DEFAULT_CITY,
-  ayanamsha = 'lahiri',
+  ayanamsha = 'raman',
+  language = 'en',
 }) => {
+  const t = (s: string) => tr(s, language);
+  const [editableLists, setEditableLists] = useState<{ id: string; label: string; color: string }[]>(FALLBACK_EDITABLE_LISTS);
   const [activeListId, setActiveListId] = useState<string>('custom');
   const [items, setItems] = useState<BackendObservance[]>(() => _listItemsCache.get('custom') || []);
   const [loading, setLoading] = useState<boolean>(!_listItemsCache.has('custom'));
   const [showAddForm, setShowAddForm] = useState<boolean>(false);
+
+  useEffect(() => {
+    fetchFestivalListPrefs(language).then((prefs) => {
+      const ed = (prefs.available_lists || [])
+        .filter((l) => l.editable && l.id !== 'private')
+        .map((l) => ({ id: l.id, label: l.name, color: l.color || '#14b8a6' }));
+      if (ed.length > 0) setEditableLists(ed);
+    }).catch(() => {});
+  }, [language]);
 
   // Form state
   const [name, setName] = useState('');
@@ -191,7 +206,7 @@ export const MyTithisView: React.FC<MyTithisViewProps> = ({
     a.click();
   };
 
-  const activeListMeta = EDITABLE_LISTS.find((l) => l.id === activeListId) || EDITABLE_LISTS[0];
+  const activeListMeta = editableLists.find((l) => l.id === activeListId) || editableLists[0];
 
   return (
     <div className="space-y-6">
@@ -210,7 +225,7 @@ export const MyTithisView: React.FC<MyTithisViewProps> = ({
             </div>
 
             <h2 className="font-heading text-xl sm:text-2xl font-bold text-slate-100">
-              My Tithis &amp; Custom Lists
+              {t('My Tithis')}
             </h2>
             <p className="text-xs text-slate-300 mt-1 max-w-2xl leading-relaxed">
               Manage your personal lunar observances, family functions, and Math events with their upcoming Gregorian dates.
@@ -223,29 +238,29 @@ export const MyTithisView: React.FC<MyTithisViewProps> = ({
               className="flex items-center gap-1.5 bg-amber-600 hover:bg-amber-500 text-white px-4 py-2 rounded-xl text-xs font-semibold shadow-md transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              Add Tithi
+              {t('Add Tithi')}
             </button>
             <button
               onClick={() => loadItems(activeListId, true)}
               className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors cursor-pointer"
-              title="Refresh from backend"
+              title={t('Refresh')}
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={handleExportJson}
               className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-xl text-xs font-medium border border-slate-700 transition-colors cursor-pointer"
-              title="Export list as JSON"
+              title={t('Export JSON')}
             >
               <Download className="w-4 h-4" />
-              Export
+              {t('Export JSON')}
             </button>
           </div>
         </div>
 
         {/* List Switcher Tabs */}
         <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-800/80">
-          {EDITABLE_LISTS.map((l) => {
+          {editableLists.map((l) => {
             const active = activeListId === l.id;
             return (
               <button
@@ -277,19 +292,19 @@ export const MyTithisView: React.FC<MyTithisViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Observance Name</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('Event Name')}</label>
               <input
                 type="text"
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Janmadin, Housewarming Anniversary"
+                placeholder="e.g. Janmadin, Shraddha"
                 className="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-xs text-slate-400 mb-1">Lunar Month (Masa)</label>
+              <label className="block text-xs text-slate-400 mb-1">{t('Month')}</label>
               <select
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}

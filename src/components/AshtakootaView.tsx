@@ -10,8 +10,16 @@ import {
 } from 'lucide-react';
 import { NAKSHATRAS } from '../engine/kosha';
 import { calculateAshtakoota } from '../engine/ashtakoota';
+import { Language } from '../types/kalayantra';
+import { getUiStrings, pickLang, tr } from '../engine/i18n';
 
-export const AshtakootaView: React.FC = () => {
+interface AshtakootaViewProps {
+  language?: Language;
+}
+
+export const AshtakootaView: React.FC<AshtakootaViewProps> = ({ language = 'en' }) => {
+  const ui = getUiStrings(language);
+  const t = (s: string) => tr(s, language);
   const [groomNakIdx, setGroomNakIdx] = useState<number>(0); // Ashwini
   const [groomPada, setGroomPada] = useState<number>(1);
   const [brideNakIdx, setBrideNakIdx] = useState<number>(3); // Rohini
@@ -31,22 +39,22 @@ export const AshtakootaView: React.FC = () => {
       <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-5 shadow-xl">
         <div className="flex items-center gap-2 mb-4 pb-2 border-b border-slate-800 text-xs font-semibold uppercase tracking-wider text-amber-400">
           <HeartHandshake className="w-4 h-4 text-amber-400" />
-          <span>Aṣṭakūṭa 36-Point Compatibility Calculator (Guṇa Milāna)</span>
+          <span>{t('Ashtakoota (Gun Milan)')}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Groom Card */}
           <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-xs font-bold text-amber-200 uppercase tracking-wider flex items-center justify-between">
-              <span>Groom (Vara) Birth Star</span>
+              <span>{t('Groom')}</span>
               <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-normal">
-                Rāśi: {result.groomRashi}
+                {t('Rashi')}: {t(result.groomRashi)}
               </span>
             </div>
 
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div className="col-span-2">
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">Nakṣatra</label>
+                <label className="block text-slate-400 text-[10px] uppercase mb-1">{ui.panchanga.nakshatra}</label>
                 <select
                   value={groomNakIdx}
                   onChange={(e) => setGroomNakIdx(Number(e.target.value))}
@@ -54,14 +62,14 @@ export const AshtakootaView: React.FC = () => {
                 >
                   {NAKSHATRAS.map(n => (
                     <option key={`g-${n.idx}`} value={n.idx} className="bg-slate-900 text-slate-100">
-                      {n.idx + 1}. {n.en} ({n.lord})
+                      {n.idx + 1}. {pickLang(n, language)} ({t(n.lord)})
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">Pāda</label>
+                <label className="block text-slate-400 text-[10px] uppercase mb-1">{ui.panchanga.pada}</label>
                 <select
                   value={groomPada}
                   onChange={(e) => setGroomPada(Number(e.target.value))}
@@ -69,7 +77,7 @@ export const AshtakootaView: React.FC = () => {
                 >
                   {[1, 2, 3, 4].map(p => (
                     <option key={`gp-${p}`} value={p} className="bg-slate-900 text-slate-100">
-                      Pāda {p}
+                      {ui.panchanga.pada} {p}
                     </option>
                   ))}
                 </select>
@@ -80,9 +88,9 @@ export const AshtakootaView: React.FC = () => {
           {/* Bride Card */}
           <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-xs font-bold text-pink-300 uppercase tracking-wider flex items-center justify-between">
-              <span>Bride (Kanyā) Birth Star</span>
+              <span>{t('Bride')}</span>
               <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-normal">
-                Rāśi: {result.brideRashi}
+                {t('Rashi')}: {t(result.brideRashi)}
               </span>
             </div>
 
