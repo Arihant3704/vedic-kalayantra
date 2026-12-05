@@ -10,10 +10,11 @@ import {
   Timer
 } from 'lucide-react';
 import { calculateVimshottariTree } from '../engine/dasha';
-import { DashaNode, CityInfo, AyanamshaMode } from '../types/kalayantra';
+import { DashaNode, CityInfo, AyanamshaMode, Language } from '../types/kalayantra';
 import { calculateGrahaSiderealPositions, formatDateFull } from '../engine/astronomy';
 import { DatePickerField } from './DatePickerField';
 import { BUILTIN_CITIES } from '../engine/kosha';
+import { tr } from '../engine/i18n';
 
 interface DashaViewProps {
   birthDate: Date;
@@ -21,6 +22,7 @@ interface DashaViewProps {
   currentDate: Date;
   selectedCity?: CityInfo;
   ayanamsha?: AyanamshaMode;
+  language?: Language;
 }
 
 export const DashaView: React.FC<DashaViewProps> = ({
@@ -28,8 +30,11 @@ export const DashaView: React.FC<DashaViewProps> = ({
   moonLongitude,
   currentDate,
   selectedCity,
-  ayanamsha = 'lahiri',
+  ayanamsha = 'raman',
+  language = 'en',
 }) => {
+  const _t = (s: string) => tr(s, language);
+  void _t;
   // Birth Date & Time state
   const [birthDateTime, setBirthDateTime] = useState<Date>(birthDate);
   // Target / Evaluation Date & Time state

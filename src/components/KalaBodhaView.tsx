@@ -11,22 +11,27 @@ import {
   TrendingUp,
   Award
 } from 'lucide-react';
-import { CityInfo, AyanamshaMode, KundaliChartData } from '../types/kalayantra';
+import { CityInfo, AyanamshaMode, KundaliChartData, Language } from '../types/kalayantra';
 import { calculateKundali } from '../engine/kundali';
 import { analyzeChart, answerQuestion, analyzeBirthTimeSensitivity } from '../engine/bodha';
 import { calculateShadbala, calculateCharaKarakas, calculateGrahaYuddha } from '../engine/shadbala';
+import { tr } from '../engine/i18n';
 
 interface KalaBodhaViewProps {
   currentDate: Date;
   selectedCity: CityInfo;
   ayanamsha: AyanamshaMode;
+  language?: Language;
 }
 
 export const KalaBodhaView: React.FC<KalaBodhaViewProps> = ({
   currentDate,
   selectedCity,
   ayanamsha,
+  language = 'en',
 }) => {
+  const t = (s: string) => tr(s, language);
+  void t;
   const [questionInput, setQuestionInput] = useState('');
   const [qnaHistory, setQnaHistory] = useState<{ q: string; a: string }[]>([]);
 
