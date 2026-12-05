@@ -52,3 +52,7 @@ npx cap add android
 npx cap sync android
 cd android && ./gradlew assembleDebug assembleRelease bundleRelease
 ```
+
+### Android TV & Wear OS Watch Face
+- **Android TV**: Run `python3 packaging/android/patch_android_tv.py android` after `npx cap sync android` for Leanback launcher, TV banner, and D-pad focus support.
+- **Wear OS Watch Face**: Standalone Google Watch Face Format module in `wear-watchface/` displaying live Samvatsara & Shaka year, Masa, Paksha (gold/slate-blue theme), Tithi, Vaara, Gregorian date, digital time, Vedic `Ghadi : Vipal` clock, battery %, and a Sunrise/Sunset complication.
