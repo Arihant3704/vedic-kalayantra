@@ -321,7 +321,8 @@ function mapBackendFestival(raw: Record<string, unknown>, idx: number): BackendF
 
   const listId = String(raw.list_id || 'common').toLowerCase();
   const defaultColor =
-        listId === 'custom' ? '#f1c40f' :
+    listId === 'custom' ? '#e67e22' :
+    listId === 'custom' ? '#f1c40f' :
     listId === 'family' ? '#3498db' :
     listId === 'private' ? '#a855f7' :
     mappedType === 'Ekadashi' ? '#3b82f6' :
