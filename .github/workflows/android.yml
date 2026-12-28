@@ -1,4 +1,4 @@
-name: Build Web & Android (.apk / .aab)
+name: Build Web, Android TV & Wear OS Watch Face (.apk / .aab)
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
 
 jobs:
   build-android:
-    name: Android (.apk & Google Play .aab)
+    name: Android, Android TV & Wear OS Watch Face (.apk & .aab)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,23 +28,33 @@ jobs:
           if [ -n "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           fi
-      - name: Build Web UI & Capacitor Android project
+      - name: Build Web UI & Capacitor Android + Android TV project
         run: |
           npm install --legacy-peer-deps
           npm install @capacitor/core @capacitor/cli @capacitor/android --legacy-peer-deps
           npm run build
           npx cap add android
           npx cap sync android
-      - name: Build APK & Play Store AAB
+          python3 packaging/android/patch_android_tv.py android
+      - name: Build Android / Android TV APK & Play Store AAB
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRelease bundleRelease
+          ./gradlew assembleDebug assembleRelease bundleRelease || (sleep 10 && ./gradlew assembleDebug assembleRelease bundleRelease)
           mkdir -p ../dist-packages
-          cp app/build/outputs/apk/debug/*.apk ../dist-packages/VedicKalayantra-Android-installable.apk
-          cp app/build/outputs/apk/release/*.apk ../dist-packages/VedicKalayantra-Android-release-unsigned.apk
+          cp app/build/outputs/apk/debug/*.apk ../dist-packages/VedicKalayantra-Android-TV-installable.apk
+          cp app/build/outputs/apk/release/*.apk ../dist-packages/VedicKalayantra-Android-TV-release-unsigned.apk
           cp app/build/outputs/bundle/release/*.aab ../dist-packages/VedicKalayantra-PlayStore.aab
+      - name: Build Wear OS Watch Face APK & Play Store AAB
+        run: |
+          cp android/gradlew wear-watchface/
+          cp -r android/gradle wear-watchface/
+          cd wear-watchface
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease bundleRelease || (sleep 10 && ./gradlew assembleDebug assembleRelease bundleRelease)
+          cp app/build/outputs/apk/debug/*.apk ../dist-packages/VedicKalayantra-WearOS-WatchFace-installable.apk
+          cp app/build/outputs/bundle/release/*.aab ../dist-packages/VedicKalayantra-WearOS-WatchFace-PlayStore.aab
       - uses: actions/upload-artifact@v4
         with:
-          name: vedic-kalayantra-android
+          name: vedic-kalayantra-android-tv-wearos
           path: dist-packages/*

@@ -16,12 +16,13 @@ import {
   Clock,
   Calendar
 } from 'lucide-react';
-import { CityInfo, AyanamshaMode, KundaliChartData } from '../types/kalayantra';
+import { CityInfo, AyanamshaMode, KundaliChartData, Language } from '../types/kalayantra';
 import { calculateGochara, calculateSadeSatiTimeline } from '../engine/gochara';
 import { calculateTarabala, calculateChandrabala } from '../engine/agnikarya';
 import { calculateKundali } from '../engine/kundali';
 import { NAKSHATRAS, RASHIS } from '../engine/kosha';
 import { formatDateFull } from '../engine/astronomy';
+import { tr } from '../engine/i18n';
 import { DatePickerField } from './DatePickerField';
 import { 
   isTransitBookmarked, 
@@ -33,6 +34,7 @@ interface GocharaViewProps {
   currentDate: Date;
   selectedCity: CityInfo;
   ayanamsha: AyanamshaMode;
+  language?: Language;
   natalMoonRashi?: number;
   natalLagnaRashi?: number;
   natalMoonNakshatra?: number;
@@ -48,10 +50,13 @@ export const GocharaView: React.FC<GocharaViewProps> = ({
   currentDate,
   selectedCity,
   ayanamsha,
+  language = 'en',
   natalMoonRashi: propMoonRashi,
   natalLagnaRashi: propLagnaRashi,
   natalMoonNakshatra: propMoonNakshatra,
 }) => {
+  const _t = (s: string) => tr(s, language);
+  void _t;
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
   const [bookmarkUpdateTick, setBookmarkUpdateTick] = useState(0);
 

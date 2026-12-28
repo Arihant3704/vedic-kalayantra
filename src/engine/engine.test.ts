@@ -19,9 +19,9 @@ import { calculateHoras, calculateChoghadiyas, calculateMuhurtas } from './muhur
 import { calculateKundali, calculateCharaKarakas } from './kundali';
 import { calculateVimshottariTree } from './dasha';
 import { calculateAshtakoota } from './ashtakoota';
-import { analyzeChart } from './bodha';
 import { searchVidya } from './vidya';
 import { generatePanchangaPDF, sanitizeForPdf } from './pdfExport';
+import { calculateAshtakavarga } from './ashtakavarga';
 import { 
   saveBookmark, 
   getAllBookmarks, 
@@ -121,14 +121,6 @@ test('ashtakoota: 36-point Gun Milan matching', () => {
   assert.equal(res.kootas.length, 8, '8 kootas evaluated');
   assert.ok(res.totalScore >= 0 && res.totalScore <= 36, 'Score out of 36');
   assert.ok(res.verdict.length > 0, 'Verdict generated');
-});
-
-test('bodha: Reasoning engine and Yogas', () => {
-  const testDate = new Date(2026, 9, 27, 14, 30, 0);
-  const chart = calculateKundali(testDate, DEFAULT_CITY, 'D1');
-  const bodha = analyzeChart(chart);
-  assert.ok(bodha.strengths.length >= 9, 'All 9 grahas ranked');
-  assert.ok(bodha.summaryNarrative.length > 0, 'Narrative generated');
 });
 
 test('vidya: Search encyclopedia concepts', () => {
@@ -425,5 +417,23 @@ test('astronomy: formatDateDDMMYYYY format verification', () => {
 
   const d2 = new Date(1947, 7, 15);
   assert.equal(formatDateDDMMYYYY(d2), '15/08/1947');
+});
+
+test('panchanga: Samvatsara stays Parabhava in Feb 2027 before Ugadi and transitions to Plavanga after Ugadi', () => {
+  const preUgadi = calculatePanchanga(new Date(2027, 1, 15, 12, 0, 0), DEFAULT_CITY, 'udaya', 'raman', 'amavasyanta', 'shaka_samvat');
+  assert.equal(preUgadi.years.shaka, 1948);
+  assert.equal(preUgadi.years.samvatsara, 'Parabhava');
+
+  const postUgadi = calculatePanchanga(new Date(2027, 3, 15, 12, 0, 0), DEFAULT_CITY, 'udaya', 'raman', 'amavasyanta', 'shaka_samvat');
+  assert.equal(postUgadi.years.shaka, 1949);
+  assert.equal(postUgadi.years.samvatsara, 'Plavanga');
+});
+
+test('ashtakavarga: Bhinnashtakavarga totals and Sarvashtakavarga total == 337', () => {
+  const chart = calculateKundali(new Date(1990, 5, 15, 10, 30, 0), DEFAULT_CITY, 'D1', 'lahiri');
+  const av = calculateAshtakavarga(chart);
+  assert.equal(av.savTotal, 337);
+  assert.deepEqual(av.bav.map((b) => b.total), [48, 49, 39, 54, 56, 52, 39]);
+  assert.equal(av.rashiSummaries.length, 12);
 });
 

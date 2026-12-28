@@ -33,7 +33,7 @@ import {
 } from '../engine/bookmarks';
 
 import { BackendDayData, BackendFestivalItem } from '../engine/backendApi';
-import { getUiStrings } from '../engine/i18n';
+import { getUiStrings, localizeAstroName, pickLang } from '../engine/i18n';
 
 interface PanchangaViewProps {
   panchanga: PanchangaDay;
@@ -251,10 +251,11 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({
 
   const sunriseActual = parseBackendHHMM(backendDay?.sunrise) || sunMoon.sunrise;
   const sunsetActual = parseBackendHHMM(backendDay?.sunset, sunriseActual) || sunMoon.sunset;
-  const displayMasa = backendDay?.masa || panchanga.lunarMonth;
-  const displayPaksha = backendDay?.paksha || tithi.paksha;
-  const displayVaara = backendDay?.vaara || vaara.name;
+  const displayMasa = backendDay?.masa || localizeAstroName(panchanga.lunarMonth, language);
+  const displayPaksha = backendDay?.paksha || localizeAstroName(tithi.paksha, language);
+  const displayVaara = backendDay?.vaara || localizeAstroName(vaara.name, language);
   const displaySamvatsara = backendDay?.samvatsara || panchanga.years?.samvatsara || solar.samvatsara;
+  const displaySauraMasa = localizeAstroName(solar.sauraMasa, language);
 
   const vaaraEnd = new Date(sunriseActual.getTime() + 86400000);
   const liveTraditionalTime = getTraditionalTime(now, sunriseActual, sunsetActual);
@@ -402,10 +403,10 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-2">
               <span className="text-xs bg-amber-500/20 text-amber-300 font-semibold px-2.5 py-0.5 rounded-full border border-amber-500/40">
-                {panchanga.lunarMonth} Māsa ({panchanga.monthSystem === 'amavasyanta' ? 'Amāvāsyānta' : 'Pūrṇimānta'})
+                {localizeAstroName(panchanga.lunarMonth, language)} {pickLang({ en: 'Masa', iast: 'Māsaḥ', sa: 'मासः', kn: 'ಮಾಸ' }, language)} ({panchanga.monthSystem === 'amavasyanta' ? pickLang({ en: 'Amavasyanta', iast: 'Amāvāsyāntaḥ', sa: 'अमावास्यान्तः', kn: 'ಅಮಾವಾಸ್ಯಾಂತ' }, language) : pickLang({ en: 'Purnimanta', iast: 'Pūrṇimāntaḥ', sa: 'पूर्णिमान्तः', kn: 'ಪೂರ್ಣಿಮಾಂತ' }, language)})
               </span>
               <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full border border-slate-700">
-                {tithi.paksha} Pakṣa
+                {localizeAstroName(tithi.paksha, language)} {pickLang({ en: 'Paksha', iast: 'Pakṣaḥ', sa: 'पक्षः', kn: 'ಪಕ್ಷ' }, language)}
               </span>
               <span className="text-xs bg-slate-800 text-slate-300 px-2.5 py-0.5 rounded-full border border-slate-700">
                 {solar.ayana}
@@ -415,12 +416,12 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({
               </span>
               {tithi.isVriddhi && (
                 <span className="text-xs bg-emerald-500/20 text-emerald-300 font-bold px-2.5 py-0.5 rounded-full border border-emerald-500/40 animate-pulse">
-                  Vṛddhi Tithi (वृद्धि)
+                  {pickLang({ en: 'Vriddhi Tithi', iast: 'Vṛddhi-tithiḥ', sa: 'वृद्धितिथिः', kn: 'ವೃದ್ಧಿ ತಿಥಿ' }, language)}
                 </span>
               )}
               {tithi.isKshaya && (
                 <span className="text-xs bg-rose-500/20 text-rose-300 font-bold px-2.5 py-0.5 rounded-full border border-rose-500/40">
-                  Kṣaya: {tithi.kshayaTithiName} (क्षय)
+                  {pickLang({ en: 'Kshaya', iast: 'Kṣayaḥ', sa: 'क्षयः', kn: 'ಕ್ಷಯ' }, language)}: {localizeAstroName(tithi.kshayaTithiName, language)}
                 </span>
               )}
             </div>
@@ -428,13 +429,13 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({
             <h2 className="font-heading text-xl sm:text-2xl font-bold text-amber-100 flex flex-wrap items-center gap-2">
               {panchanga.calendarSystem === 'saura' ? (
                 <>
-                  <span>{solar.sauraMasa} — Day {solar.dayOfMonth}</span>
-                  <span className="text-sm font-normal text-slate-400">(Saura Solar Calendar • <span className="text-amber-300 font-semibold">{formatDateFull(panchanga.date)}</span>)</span>
+                  <span>{displaySauraMasa} — {ui.panchanga.day} {solar.dayOfMonth}</span>
+                  <span className="text-sm font-normal text-slate-400">({ui.controls.saura} • <span className="text-amber-300 font-semibold">{formatDateFull(panchanga.date)}</span>)</span>
                 </>
               ) : (
                 <>
-                  <span>{displayMasa} {displayPaksha} {tithiLimb.activeName}</span>
-                  <span className="text-sm font-normal text-slate-400">({solar.sauraMasa}, Day {solar.dayOfMonth} • <span className="text-amber-300 font-semibold">{formatDateFull(panchanga.date)}</span>)</span>
+                  <span>{displayMasa} {displayPaksha} {localizeAstroName(tithiLimb.activeName, language)}</span>
+                  <span className="text-sm font-normal text-slate-400">({displaySauraMasa}, {ui.panchanga.day} {solar.dayOfMonth} • <span className="text-amber-300 font-semibold">{formatDateFull(panchanga.date)}</span>)</span>
                 </>
               )}
             </h2>
@@ -453,15 +454,15 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({
               </span>
               <span>•</span>
               <span>
-                Kali Yuga: <strong className="text-amber-200">{panchanga.years?.kali ?? solar.kaliYear}</strong>
+                {ui.panchanga.kaliYear}: <strong className="text-amber-200">{panchanga.years?.kali ?? solar.kaliYear}</strong>
               </span>
               <span>•</span>
               <span>
-                Saṃvatsara: <strong className="text-amber-300">{panchanga.years?.samvatsara ?? solar.samvatsara}</strong>
+                {displaySamvatsara && <strong className="text-amber-300">{displaySamvatsara}</strong>}
               </span>
               <span>•</span>
               <span>
-                Ayanāṃśa: <strong className="text-slate-300">{ayanamshaMode} ({ayanamshaValue.toFixed(4)}°)</strong>
+                Ayanamsa: <strong className="text-slate-300">{ayanamshaMode} ({ayanamshaValue.toFixed(4)}°)</strong>
               </span>
             </div>
           </div>
@@ -474,7 +475,7 @@ export const PanchangaView: React.FC<PanchangaViewProps> = ({
                   <Clock className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">Traditional Vedic Time</div>
+                  <div className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">{ui.panchanga.vedicTime}</div>
                   <div className="font-mono text-base font-bold text-amber-200">
                     {liveTraditionalTime.ghadiString}
                   </div>

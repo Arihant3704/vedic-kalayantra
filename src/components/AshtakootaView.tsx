@@ -10,12 +10,57 @@ import {
 } from 'lucide-react';
 import { NAKSHATRAS } from '../engine/kosha';
 import { calculateAshtakoota } from '../engine/ashtakoota';
+import { calculateKundali } from '../engine/kundali';
+import { Language } from '../types/kalayantra';
+import { getUiStrings, pickLang, tr } from '../engine/i18n';
 
-export const AshtakootaView: React.FC = () => {
+interface SavedKundaliEntry {
+  id: string;
+  name: string;
+  birthDate: string;
+  birthTime: string;
+  city: { name: string; stateCountry: string; lat: number; lon: number; tz: number; alt: number };
+  ayanamsha?: string;
+}
+
+interface AshtakootaViewProps {
+  language?: Language;
+}
+
+export const AshtakootaView: React.FC<AshtakootaViewProps> = ({ language = 'en' }) => {
+  const ui = getUiStrings(language);
+  const t = (s: string) => tr(s, language);
   const [groomNakIdx, setGroomNakIdx] = useState<number>(0); // Ashwini
   const [groomPada, setGroomPada] = useState<number>(1);
   const [brideNakIdx, setBrideNakIdx] = useState<number>(3); // Rohini
   const [bridePada, setBridePada] = useState<number>(2);
+
+  const savedProfiles = useMemo<SavedKundaliEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem('kalayantra_saved_kundalis');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }, []);
+
+  const applySavedProfile = (profileId: string, target: 'groom' | 'bride') => {
+    const p = savedProfiles.find((x) => x.id === profileId);
+    if (!p) return;
+    const [y, m, d] = p.birthDate.split('-').map(Number);
+    const [hh, mm] = p.birthTime.split(':').map(Number);
+    const dt = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0);
+    const chart = calculateKundali(dt, p.city, 'D1', (p.ayanamsha as any) || 'raman');
+    const moon = chart.grahas.find((pl) => pl.id === 1);
+    if (!moon) return;
+    if (target === 'groom') {
+      setGroomNakIdx(moon.nakshatraIdx);
+      setGroomPada(moon.pada);
+    } else {
+      setBrideNakIdx(moon.nakshatraIdx);
+      setBridePada(moon.pada);
+    }
+  };
 
   const result = useMemo(() => {
     return calculateAshtakoota(groomNakIdx, groomPada, brideNakIdx, bridePada);
@@ -31,22 +76,37 @@ export const AshtakootaView: React.FC = () => {
       <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-5 shadow-xl">
         <div className="flex items-center gap-2 mb-4 pb-2 border-b border-slate-800 text-xs font-semibold uppercase tracking-wider text-amber-400">
           <HeartHandshake className="w-4 h-4 text-amber-400" />
-          <span>Aṣṭakūṭa 36-Point Compatibility Calculator (Guṇa Milāna)</span>
+          <span>{t('Ashtakoota (Gun Milan)')}</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Groom Card */}
           <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-xs font-bold text-amber-200 uppercase tracking-wider flex items-center justify-between">
-              <span>Groom (Vara) Birth Star</span>
+              <span>{t('Groom')}</span>
               <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-normal">
-                Rāśi: {result.groomRashi}
+                {t('Rashi')}: {t(result.groomRashi)}
               </span>
             </div>
 
+            {savedProfiles.length > 0 && (
+              <div>
+                <select
+                  defaultValue=""
+                  onChange={(e) => { if (e.target.value) applySavedProfile(e.target.value, 'groom'); }}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-[11px] text-amber-200 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="">{pickLang({ en: 'Load saved Kundali…', iast: 'Rakṣitā Kuṇḍalī…', sa: 'रक्षिता कुण्डली…', kn: 'ಉಳಿಸಿದ ಕುಂಡಲಿ ಆಯ್ಕೆಮಾಡಿ…' }, language)}</option>
+                  {savedProfiles.map((sp) => (
+                    <option key={sp.id} value={sp.id}>{sp.name} ({sp.birthDate})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div className="col-span-2">
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">Nakṣatra</label>
+                <label className="block text-slate-400 text-[10px] uppercase mb-1">{ui.panchanga.nakshatra}</label>
                 <select
                   value={groomNakIdx}
                   onChange={(e) => setGroomNakIdx(Number(e.target.value))}
@@ -54,14 +114,14 @@ export const AshtakootaView: React.FC = () => {
                 >
                   {NAKSHATRAS.map(n => (
                     <option key={`g-${n.idx}`} value={n.idx} className="bg-slate-900 text-slate-100">
-                      {n.idx + 1}. {n.en} ({n.lord})
+                      {n.idx + 1}. {pickLang(n, language)} ({t(n.lord)})
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">Pāda</label>
+                <label className="block text-slate-400 text-[10px] uppercase mb-1">{ui.panchanga.pada}</label>
                 <select
                   value={groomPada}
                   onChange={(e) => setGroomPada(Number(e.target.value))}
@@ -69,7 +129,7 @@ export const AshtakootaView: React.FC = () => {
                 >
                   {[1, 2, 3, 4].map(p => (
                     <option key={`gp-${p}`} value={p} className="bg-slate-900 text-slate-100">
-                      Pāda {p}
+                      {ui.panchanga.pada} {p}
                     </option>
                   ))}
                 </select>
@@ -80,15 +140,30 @@ export const AshtakootaView: React.FC = () => {
           {/* Bride Card */}
           <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-xs font-bold text-pink-300 uppercase tracking-wider flex items-center justify-between">
-              <span>Bride (Kanyā) Birth Star</span>
+              <span>{t('Bride')}</span>
               <span className="text-[11px] bg-slate-800 text-slate-300 px-2 py-0.5 rounded font-normal">
-                Rāśi: {result.brideRashi}
+                {t('Rashi')}: {t(result.brideRashi)}
               </span>
             </div>
 
+            {savedProfiles.length > 0 && (
+              <div>
+                <select
+                  defaultValue=""
+                  onChange={(e) => { if (e.target.value) applySavedProfile(e.target.value, 'bride'); }}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-lg px-2.5 py-1.5 text-[11px] text-pink-200 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="">{pickLang({ en: 'Load saved Kundali…', iast: 'Rakṣitā Kuṇḍalī…', sa: 'रक्षिता कुण्डली…', kn: 'ಉಳಿಸಿದ ಕುಂಡಲಿ ಆಯ್ಕೆಮಾಡಿ…' }, language)}</option>
+                  {savedProfiles.map((sp) => (
+                    <option key={sp.id} value={sp.id}>{sp.name} ({sp.birthDate})</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2 text-xs">
               <div className="col-span-2">
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">Nakṣatra</label>
+                <label className="block text-slate-400 text-[10px] uppercase mb-1">{pickLang({ en: 'Nakshatra', iast: 'Nakṣatra', sa: 'नक्षत्रम्', kn: 'ನಕ್ಷತ್ರ' }, language)}</label>
                 <select
                   value={brideNakIdx}
                   onChange={(e) => setBrideNakIdx(Number(e.target.value))}
@@ -103,7 +178,7 @@ export const AshtakootaView: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-400 text-[10px] uppercase mb-1">Pāda</label>
+                <label className="block text-slate-400 text-[10px] uppercase mb-1">{pickLang({ en: 'Pada', iast: 'Pāda', sa: 'पादः', kn: 'ಪಾದ' }, language)}</label>
                 <select
                   value={bridePada}
                   onChange={(e) => setBridePada(Number(e.target.value))}
@@ -111,7 +186,7 @@ export const AshtakootaView: React.FC = () => {
                 >
                   {[1, 2, 3, 4].map(p => (
                     <option key={`bp-${p}`} value={p} className="bg-slate-900 text-slate-100">
-                      Pāda {p}
+                      {pickLang({ en: 'Pada', iast: 'Pāda', sa: 'पादः', kn: 'ಪಾದ' }, language)} {p}
                     </option>
                   ))}
                 </select>
@@ -146,7 +221,7 @@ export const AshtakootaView: React.FC = () => {
             </div>
 
             <h3 className="font-heading text-lg font-bold text-slate-100 mt-1">
-              Guṇa Milāna Assessment
+              {pickLang({ en: 'Guna Milan Assessment', iast: 'Guṇa-melana-nirṇayaḥ', sa: 'गुणमेलननिर्णयः', kn: 'ಗುಣ ಮಿಲನ ನಿರ್ಣಯ' }, language)}
             </h3>
 
             <p className="text-xs text-slate-300 mt-0.5 max-w-xl">
@@ -181,7 +256,7 @@ export const AshtakootaView: React.FC = () => {
             <div className="bg-rose-950/30 border border-rose-500/40 rounded-xl p-4 space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-rose-300 uppercase tracking-wider">
                 <AlertTriangle className="w-4 h-4 text-rose-400" />
-                <span>Active Doṣa Flags ({doshas.length})</span>
+                <span>{pickLang({ en: 'Active Dosha Flags', iast: 'Vidyamāna-doṣāḥ', sa: 'विद्यमानदोषाः', kn: 'ಸಕ್ರಿಯ ದೋಷಗಳು' }, language)} ({doshas.length})</span>
               </div>
               <ul className="space-y-1 text-xs text-rose-200/90 list-disc list-inside">
                 {doshas.map((d, i) => (
@@ -195,7 +270,7 @@ export const AshtakootaView: React.FC = () => {
             <div className="bg-emerald-950/30 border border-emerald-500/40 rounded-xl p-4 space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold text-emerald-300 uppercase tracking-wider">
                 <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                <span>Classical Doṣa Cancellations ({cancellations.length})</span>
+                <span>{pickLang({ en: 'Classical Dosha Cancellations', iast: 'Śāstrīya-doṣa-parihārāḥ', sa: 'शास्त्रीयदोषपरिहाराः', kn: 'ಶಾಸ್ತ್ರೀಯ ದೋಷ ಪರಿಹಾರಗಳು' }, language)} ({cancellations.length})</span>
               </div>
               <ul className="space-y-1 text-xs text-emerald-200/90 list-disc list-inside">
                 {cancellations.map((c, i) => (
@@ -211,7 +286,7 @@ export const AshtakootaView: React.FC = () => {
       <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl">
         <div className="flex items-center justify-between mb-4 pb-2 border-b border-slate-800 text-xs">
           <span className="font-heading font-semibold text-sm text-slate-100">
-            Aṣṭakūṭa Detailed Factor Breakdown
+            {pickLang({ en: 'Ashtakoota Detailed Factor Breakdown', iast: 'Aṣṭakūṭa-kūṭa-vibhāgaḥ', sa: 'अष्टकूटविभागः', kn: 'ಅಷ್ಟಕೂಟ ವಿವರವಾದ ವಿಭಾಗ' }, language)}
           </span>
           <span className="text-slate-400">
             Total 8 Factors (1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 = 36 Pts)

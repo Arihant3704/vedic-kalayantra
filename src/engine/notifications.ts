@@ -211,7 +211,7 @@ function findSunSankranti(
 export function generateDailyAlerts(
   targetDate: Date,
   city: CityInfo,
-  ayanamshaMode: AyanamshaMode = 'lahiri',
+  ayanamshaMode: AyanamshaMode = 'raman',
   prefs: NotificationPreferences = DEFAULT_NOTIFICATION_PREFERENCES
 ): ScheduledAlert[] {
   if (!prefs.enabled) return [];

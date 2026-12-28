@@ -9,6 +9,7 @@ import {
   CalendarSystem
 } from './types/kalayantra';
 import { DEFAULT_CITY, BUILTIN_CITIES } from './engine/kosha';
+import { normalizeLanguage } from './engine/i18n';
 import { calculatePanchanga } from './engine/panchanga';
 import { Navbar, AppTab } from './components/Navbar';
 import { HeaderControls } from './components/HeaderControls';
@@ -18,7 +19,6 @@ import { HoraMuhurtaView } from './components/HoraMuhurtaView';
 import { AgnikaryaView } from './components/AgnikaryaView';
 import { KundaliView } from './components/KundaliView';
 import { AshtakootaView } from './components/AshtakootaView';
-import { KalaBodhaView } from './components/KalaBodhaView';
 import { KalaVidyaView } from './components/KalaVidyaView';
 import { FestivalDirectoryView } from './components/FestivalDirectoryView';
 import { MyTithisView } from './components/MyTithisView';
@@ -47,14 +47,14 @@ import {
   dispatchWebNotification 
 } from './engine/notifications';
 import { playAlertChime } from './engine/audioAlert';
-import { getUiStrings } from './engine/i18n';
+import { getUiStrings, tr } from './engine/i18n';
 
 export default function App() {
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
   const [liveTime, setLiveTime] = useState<Date>(new Date());
   const [selectedCity, setSelectedCity] = useState<CityInfo>(DEFAULT_CITY);
   const [mode, setMode] = useState<PanchangaMode>('udaya');
-  const [ayanamsha, setAyanamsha] = useState<AyanamshaMode>('lahiri');
+  const [ayanamsha, setAyanamsha] = useState<AyanamshaMode>('raman');
   const [monthSystem, setMonthSystem] = useState<MonthSystem>('amavasyanta');
   const [calendarSystem, setCalendarSystem] = useState<CalendarSystem>('shaka_samvat');
   const [language, setLanguage] = useState<Language>('en');
@@ -199,12 +199,12 @@ export default function App() {
         if (cfg.month_system === 'amavasyanta' || cfg.month_system === 'purnimanta') {
           setMonthSystem(cfg.month_system);
         }
-        if (cfg.lang === 'en' || cfg.lang === 'iast' || cfg.lang === 'devanagari') {
-          setLanguage(cfg.lang);
+        if (cfg.lang) {
+          setLanguage(normalizeLanguage(cfg.lang));
         }
         if (cfg.ayanamsa) {
-          const a = cfg.ayanamsa === 'sayana' ? 'tropical' : cfg.ayanamsa;
-          if (['lahiri', 'krishnamurti', 'raman', 'true_citra', 'fagan_bradley', 'tropical'].includes(a)) {
+          const a = cfg.ayanamsa === 'sayana' ? 'tropical' : (cfg.ayanamsa === 'kp_old' ? 'krishnamurti' : cfg.ayanamsa);
+          if (['lahiri', 'krishnamurti', 'kp_new', 'raman', 'true_citra', 'true_revati', 'fagan_bradley', 'tropical'].includes(a)) {
             setAyanamsha(a as AyanamshaMode);
           }
         }
@@ -366,6 +366,7 @@ export default function App() {
           <HoraMuhurtaView 
             panchanga={panchanga} 
             currentTime={liveTime} 
+            language={language}
             onOpenNotificationCenter={() => setIsNotificationCenterOpen(true)}
           />
         )}
@@ -375,23 +376,16 @@ export default function App() {
             currentDate={currentDate}
             selectedCity={selectedCity}
             ayanamsha={ayanamsha}
+            language={language}
           />
         )}
 
         {activeTab === 'ashtakoota' && (
-          <AshtakootaView />
-        )}
-
-        {activeTab === 'bodha' && (
-          <KalaBodhaView
-            currentDate={currentDate}
-            selectedCity={selectedCity}
-            ayanamsha={ayanamsha}
-          />
+          <AshtakootaView language={language} />
         )}
 
         {activeTab === 'vidya' && (
-          <KalaVidyaView />
+          <KalaVidyaView language={language} />
         )}
 
         {activeTab === 'festivals' && (
@@ -408,6 +402,7 @@ export default function App() {
             currentDate={currentDate}
             city={selectedCity}
             ayanamsha={ayanamsha}
+            language={language}
           />
         )}
 
@@ -416,6 +411,7 @@ export default function App() {
             currentDate={currentDate}
             city={selectedCity}
             ayanamsha={ayanamsha}
+            language={language}
           />
         )}
       </main>
@@ -426,7 +422,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span className="font-heading font-semibold text-slate-300">{getUiStrings(language).appName}</span>
             <span>•</span>
-            <span>Swiss Ephemeris &amp; Vedic Panchanga Engine</span>
+            <span>{tr('Swiss Ephemeris & Vedic Panchanga Engine', language)}</span>
           </div>
 
           <div className="text-amber-500/80 text-xs">
@@ -434,7 +430,7 @@ export default function App() {
           </div>
 
           <div>
-            Powered by Swiss Ephemeris &amp; Classical Siddhanta Rules
+            {tr('Powered by Swiss Ephemeris & Classical Siddhanta Rules', language)}
           </div>
         </div>
       </footer>
@@ -463,6 +459,7 @@ export default function App() {
         availableLists={availableLists}
         enabledLists={enabledLists}
         onToggleList={handleToggleFestivalList}
+        language={language}
       />
     </div>
   );

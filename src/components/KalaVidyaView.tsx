@@ -10,7 +10,8 @@ import {
   Lightbulb,
 } from 'lucide-react';
 import { VIDYA_CATEGORIES, searchVidya } from '../engine/vidya';
-import { VidyaConcept } from '../types/kalayantra';
+import { Language, VidyaConcept } from '../types/kalayantra';
+import { pickLang, tr } from '../engine/i18n';
 
 interface BeginnerGuide {
   brief: string;
@@ -104,7 +105,8 @@ function buildBeginnerGuide(concept: VidyaConcept): BeginnerGuide {
   };
 }
 
-export const KalaVidyaView: React.FC = () => {
+export const KalaVidyaView: React.FC<{ language?: Language }> = ({ language = 'en' }) => {
+  const t = (s: string) => tr(s, language);
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [viewMode, setViewMode] = useState<'brief' | 'detailed'>('brief');
@@ -231,10 +233,10 @@ export const KalaVidyaView: React.FC = () => {
                   <div className="flex items-start justify-between gap-3 mb-2">
                     <div>
                       <h3 className="font-heading font-bold text-base text-slate-100">
-                        {concept.title.en}
+                        {pickLang(concept.title, language)}
                       </h3>
                       <div className="text-[11px] text-amber-300/80 mt-0.5">
-                        {concept.title.iast} • {concept.title.devanagari}
+                        {concept.title.en} • {concept.title.iast} • {concept.title.devanagari}
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
